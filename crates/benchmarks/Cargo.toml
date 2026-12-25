@@ -1,0 +1,44 @@
+[package]
+name = "benchmarks"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+foldhash = { workspace = true }
+frozen-collections = { workspace = true, features = ["std", "macros", "compact_str"] }
+metabench = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "ordered_keys"
+harness = false
+
+[[bench]]
+name = "scalar_keys"
+harness = false
+
+[[bench]]
+name = "hashed_keys"
+harness = false
+
+[[bench]]
+name = "string_keys"
+harness = false
+
+[[bench]]
+name = "map_lookups"
+harness = false
+
+[[bench]]
+name = "construction"
+harness = false

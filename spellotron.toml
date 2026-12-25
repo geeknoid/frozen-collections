@@ -1,0 +1,36 @@
+[files]
+exclude = ["RESEARCH.md"]
+
+[vocabulary]
+domain-vocabularies = ["code", "rust"]
+words = [
+    "ahash",
+    "benchmarked",
+    "bijection",
+    "branchless",
+    "callgrind",
+    "dedupped",
+    "dedupping",
+    "deduplicated",
+    "deduplication",
+    "devirtualized",
+    "discriminants",
+    "eytzinger",
+    "foldhash",
+    "gitattributes",
+    "gungraun",
+    "hashbrown",
+    "idx",
+    "len",
+    "miri",
+    "misprediction",
+    "ord",
+    "perf",
+    "prefetches",
+    "prefetching",
+    "srcgen",
+    "subslices",
+    "superset",
+    "toolchain",
+    "undedupped",
+]

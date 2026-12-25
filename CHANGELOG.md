@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.10.0 - Unreleased
+
+### Added
+
+- Added optional `compact_str` feature (opt-in, disabled by default) with `CompactString`-backed `FzStringMap`, `FzStringSet`, and macro/emitter support for owned string keys.
+- Added `metabench`-based benchmarks (including `map_lookups` and internal `construction` suites) and `scripts/perf_report.rs` to generate Callgrind instruction-count baselines in `BENCHMARKS.md`.
+
+### Changed
+
+- Devirtualized `FzStringMap` hashers and narrowed collection magnitudes for string maps.
+- Removed the runtime `mask` field from `InlineHashTable` and `InlineHashTableNoCollisions`, deriving it from the `NHS` const generic at compile time.
+- Parameterized `SparseScalarLookupMap` by `CollectionMagnitude` (defaulting to `LargeCollection`).
+- Removed `emit` (and target-side `frozen-collections-core/macros`) from default features, gated `const-random` behind `emit`/`macros`, and moved benchmarks and `build.rs` into an internal `benchmarks` workspace crate.
+- Reorganized all workspace crates under `crates/`.
+- Bumped MSRV to 1.95.0 and updated all tool and crate dependencies.
+- Replaced `cargo-mutants` with `cargo-gamma`, `cargo-spellcheck` with `cargo-spellotron`, and `cargo-udeps` with `cargo-unused-deps`.
+
+### Fixed
+
+- Rejected non-default visibility in `CollectionEmitter` when `static_instance(false)` is set instead of silently ignoring it.
+- Fixed soundness, serialization, macro deduplication, `no_std`, and benchmark probe-generation bugs.
+
+## 0.9.3 - 2026-09-08
+
+### Changed
+
+- Re-tagged release with updated dependencies.
+
 ## 0.9.2 - 2026-09-08
 
 ### Changed

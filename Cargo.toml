@@ -1,16 +1,17 @@
 [workspace]
 resolver = "2"
 members = [
-    "codegen",
-    "frozen-collections",
-    "frozen-collections-core",
-    "frozen-collections-macros",
-    "no-std-test",
-    "srcgen",
+    "crates/benchmarks",
+    "crates/codegen",
+    "crates/frozen-collections",
+    "crates/frozen-collections-core",
+    "crates/frozen-collections-macros",
+    "crates/no-std-test",
+    "crates/srcgen",
 ]
 
 [workspace.package]
-version = "0.9.3"
+version = "0.10.0"
 edition = "2024"
 categories = ["data-structures", "no-std"]
 keywords = ["map", "set", "collection"]
@@ -18,25 +19,27 @@ repository = "https://github.com/geeknoid/frozen-collections"
 license = "MIT"
 authors = ["Martin Taillefer <martin@taillefer.org>"]
 readme = "README.md"
-rust-version = "1.90.0"
+rust-version = "1.95.0"
 
 [workspace.dependencies]
-const-random = { version = "0.1.18", default-features = false }
+compact_str = { version = "0.10.0", default-features = false }
+const-random = { version = "0.1.20", default-features = false }
 criterion = { version = "0.8.2", default-features = false }
-equivalent = { version = "1.0.2", default-features = false }
+equivalent = { version = "1.0.3", default-features = false }
 foldhash = { version = "0.2.0", default-features = false }
-frozen-collections = { version = "0.9.1", path = "frozen-collections", default-features = false }
-frozen-collections-core = { version = "0.9.1", path = "frozen-collections-core", default-features = false }
-frozen-collections-macros = { version = "0.9.1", path = "frozen-collections-macros", default-features = false }
-hashbrown = { version = "0.17.1", default-features = false }
-mutants = { version = "0.0.4", default-features = false }
+frozen-collections = { version = "=0.10.0", path = "crates/frozen-collections", default-features = false }
+frozen-collections-core = { version = "=0.10.0", path = "crates/frozen-collections-core", default-features = false }
+frozen-collections-macros = { version = "=0.10.0", path = "crates/frozen-collections-macros", default-features = false }
+hashbrown = { version = "0.17.2", default-features = false }
+metabench = { version = "0.3.3", default-features = false }
 proc-macro2 = { version = "1.0.107", default-features = false }
+proptest = { version = "1.12.0", default-features = false }
 quote = { version = "1.0.47", default-features = false }
-rand = { version = "0.10.2", default-features = false }
-rand_chacha = { version = "0.10.0", default-features = false }
-serde = { version = "1.0.229", default-features = false }
-serde_json = { version = "1.0.151", default-features = false }
-syn = { version = "3.0.5", default-features = false }
+rand = { version = "0.10.5", default-features = false }
+rand_chacha = { version = "0.10.1", default-features = false }
+serde = { version = "1.0.230", default-features = false }
+serde_json = { version = "1.0.157", default-features = false }
+syn = { version = "3.0.10", default-features = false }
 
 [workspace.lints.rust]
 ambiguous_negative_literals = "warn"
@@ -46,6 +49,8 @@ redundant_imports = "warn"
 redundant_lifetimes = "warn"
 single_use_lifetimes = "warn"
 trivial_numeric_casts = "warn"
+unreachable_pub = "warn"
+unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "warn"
 unused_extern_crates = "warn"
 unused_import_braces = "warn"
@@ -117,6 +122,7 @@ unwrap_used = "warn"
 # turn off annoying ones...
 too_many_lines = "allow"
 cognitive_complexity = "allow"
+redundant_pub_crate = "allow"
 
 [profile.bench]
 codegen-units = 1
@@ -128,6 +134,8 @@ lto = "fat"
 debug = true
 strip = "none"
 
-[profile.mutants]
-inherits = "test"
-debug = "none"
+[profile.gamma]
+inherits = "dev"
+opt-level = 2
+debug-assertions = true
+overflow-checks = true

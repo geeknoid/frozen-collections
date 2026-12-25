@@ -1,3 +1,3 @@
 [toolchain]
 # This needs to match RUST_LATEST in constants.env.
-channel = "1.98.1"
+channel = "1.101.0"

@@ -1,0 +1,61 @@
+[package]
+name = "frozen-collections"
+description = "Fast partially-immutable collections."
+readme.workspace = true
+authors.workspace = true
+version.workspace = true
+edition.workspace = true
+categories.workspace = true
+keywords.workspace = true
+repository.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["std", "macros", "serde"]
+compact_str = [
+    "frozen-collections-core/compact_str",
+    "frozen-collections-macros?/compact_str",
+]
+serde = ["frozen-collections-core/serde"]
+std = ["frozen-collections-core/std", "frozen-collections-macros?/std"]
+macros = ["frozen-collections-macros"]
+emit = ["frozen-collections-core/emit"]
+
+[dependencies]
+foldhash = { workspace = true }
+frozen-collections-core = { workspace = true }
+frozen-collections-macros = { workspace = true, optional = true }
+
+[dev-dependencies]
+compact_str = { workspace = true }
+frozen-collections-core = { workspace = true, features = ["std", "serde", "macros", "emit"] }
+hashbrown = { workspace = true, features = ["serde"] }
+proptest = { workspace = true, features = ["std"] }
+quote = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["std"] }
+syn = { workspace = true, features = ["printing", "parsing", "clone-impls", "derive", "extra-traits", "full"] }
+
+[lints]
+workspace = true
+
+[[example]]
+name = "enum_keys"
+required-features = ["macros"]
+
+[[example]]
+name = "generic_traits"
+required-features = ["macros"]
+
+[[example]]
+name = "long_form"
+required-features = ["macros"]
+
+[[example]]
+name = "macro_maps"
+required-features = ["macros"]
+
+[[example]]
+name = "macro_sets"
+required-features = ["macros"]

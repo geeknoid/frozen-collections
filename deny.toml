@@ -1,3 +1,14 @@
+[advisories]
+yanked = "deny"
+unmaintained = "all"
+
+[bans]
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
 [licenses]
 allow = [
     "MIT",
