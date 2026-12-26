@@ -4,11 +4,13 @@ use core::num::{NonZeroI8, NonZeroI16, NonZeroI32, NonZeroIsize, NonZeroU8, NonZ
 
 /// A scalar value with an index in its sequence of possible values.
 pub trait Scalar: Ord + Clone + Copy {
-    /// Whether [`index`](Self::index) returns different results for the same value depending on the target's pointer width.
+    /// Whether [`index`](Self::index) may return different results for the same value depending on the target's pointer width.
     ///
-    /// Code generated on a host for a different target can't rely on the full index of such types, only on its low-order bits.
+    /// Code generated on a host for a different target can't rely on the full index of such types. This is conservatively
+    /// `true` by default since custom implementations may delegate to types like `isize`. Setting it to `false` when the index
+    /// is the same on all targets enables better hashing strategies.
     #[doc(hidden)]
-    const TARGET_DEPENDENT_INDEX: bool = false;
+    const TARGET_DEPENDENT_INDEX: bool = true;
 
     /// Returns a value's index into its containing sequence.
     fn index(&self) -> usize;
@@ -18,6 +20,8 @@ macro_rules! impl_unsigned_scalar {
     ($($t:ty),*) => {
         $(
             impl Scalar for $t {
+                const TARGET_DEPENDENT_INDEX: bool = false;
+
                 #[inline]
                 #[allow(clippy::allow_attributes, clippy::cast_possible_truncation, trivial_numeric_casts, reason = "macro instantiations vary")]
                 fn index(&self) -> usize {
@@ -48,6 +52,8 @@ macro_rules! impl_unsigned_nz_scalar {
     ($($t:ty),*) => {
         $(
             impl Scalar for $t {
+                const TARGET_DEPENDENT_INDEX: bool = false;
+
                 #[inline]
                 #[allow(clippy::allow_attributes, clippy::cast_possible_truncation, trivial_numeric_casts, reason = "macro instantiations vary")]
                 fn index(&self) -> usize {

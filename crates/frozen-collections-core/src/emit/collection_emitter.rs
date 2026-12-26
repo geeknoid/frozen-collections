@@ -331,7 +331,7 @@ impl CollectionEmitter {
                     generator.gen_inline_scan(entries.into())
                 } else {
                     // Magic hashing consumes every index bit, so it needs the index computed here on the host to match the
-                    // one computed on the target. ScalarHasher only consumes low-order bits, which always match.
+                    // one computed on the target. ScalarHasher only consumes low-order bits, which match even for `isize`.
                     let magic = if K::TARGET_DEPENDENT_INDEX {
                         None
                     } else {
@@ -1212,6 +1212,42 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(ok.contains("pub static PUB_SET"), "{ok}");
+    }
+
+    #[test]
+    fn test_custom_scalars_only_use_magic_hashing_when_target_independent() {
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        struct Offset(isize);
+        impl Scalar for Offset {
+            fn index(&self) -> usize {
+                self.0.index()
+            }
+        }
+
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        struct Flag(u32);
+        impl Scalar for Flag {
+            const TARGET_DEPENDENT_INDEX: bool = false;
+
+            fn index(&self) -> usize {
+                self.0.index()
+            }
+        }
+
+        fn emit<K: Scalar>(make: impl Fn(u32) -> K) -> String {
+            let entries = (0..16).map(|i| CollectionEntry::set_entry(make(i), parse_quote!(KEY))).collect();
+            CollectionEmitter::new(&parse_quote!(Key))
+                .emit_scalar_collection(entries)
+                .unwrap()
+                .to_string()
+        }
+
+        let offsets = emit(|i| Offset(1 << i));
+        assert!(offsets.contains(":: ScalarHasher"), "{offsets}");
+        assert!(!offsets.contains("InlineScalarMagicHasher"), "{offsets}");
+
+        let flags = emit(|i| Flag(1 << i));
+        assert!(flags.contains("InlineScalarMagicHasher"), "{flags}");
     }
 
     #[test]
