@@ -73,11 +73,11 @@ impl<T, const SZ: usize, const WORDS: usize> InlineSparseScalarLookupSet<T, SZ, 
         T: Scalar,
         Q: Comparable<T> + Scalar,
     {
-        // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "Fast-path bitset check before binary search; missing keys still return None from binary_search_by_key.")]
+        // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "Fast-path bitset check before binary search; missing keys still return None from binary_search_by.")]
         if self.contains(value) {
-            let index = value.index();
+            // Entries are sorted by Ord, which custom scalars may define differently from their index order.
             self.entries
-                .binary_search_by_key(&index, |entry| entry.0.index())
+                .binary_search_by(|entry| value.compare(&entry.0).reverse())
                 .ok()
                 .map(|i| &self.entries[i].0)
         } else {
@@ -267,5 +267,38 @@ mod tests {
         assert!(full_word.contains(&0));
         assert!(full_word.contains(&63));
         assert!(!full_word.contains(&64));
+    }
+
+    /// A scalar ordered by rank first, so its `Ord` order differs from its index order.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct Ranked {
+        rank: u8,
+        index: usize,
+    }
+
+    impl Scalar for Ranked {
+        fn index(&self) -> usize {
+            self.index
+        }
+    }
+
+    const RANKED: [Ranked; 4] = [
+        Ranked { rank: 0, index: 0 },
+        Ranked { rank: 1, index: 3 },
+        Ranked { rank: 2, index: 1 },
+        Ranked { rank: 3, index: 6 },
+    ];
+
+    #[test]
+    fn get_finds_values_whose_order_differs_from_their_index() {
+        let set = InlineSparseScalarLookupSet::<_, 4, 1>::new_raw(RANKED.map(|x| (x, ())), [0b100_1011], 0, 6);
+        for value in RANKED {
+            assert!(set.contains(&value));
+            assert_eq!(set.get(&value), Some(&value));
+        }
+
+        let missing = Ranked { rank: 4, index: 2 };
+        assert!(!set.contains(&missing));
+        assert_eq!(set.get(&missing), None);
     }
 }

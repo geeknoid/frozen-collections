@@ -57,11 +57,11 @@ impl<T> SparseScalarLookupSet<T> {
         T: Scalar,
         Q: Scalar + Comparable<T>,
     {
-        // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "Fast-path bitset check before binary search; missing keys still return None from binary_search_by_key.")]
+        // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "Fast-path bitset check before binary search; missing keys still return None from binary_search_by.")]
         if self.contains(value) {
-            let index = value.index();
+            // Entries are sorted by Ord, which custom scalars may define differently from their index order.
             self.entries
-                .binary_search_by_key(&index, |entry| entry.0.index())
+                .binary_search_by(|entry| value.compare(&entry.0).reverse())
                 .ok()
                 .map(|i| &self.entries[i].0)
         } else {
@@ -178,5 +178,39 @@ mod tests {
         let cloned = set.clone();
         assert_eq!(cloned.get(&74), Some(&74));
         assert_eq!(set.into_iter().collect::<Vec<_>>(), vec![10, 12, 74, 140]);
+    }
+
+    /// A scalar ordered by rank first, so its `Ord` order differs from its index order.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct Ranked {
+        rank: u8,
+        index: usize,
+    }
+
+    impl Scalar for Ranked {
+        fn index(&self) -> usize {
+            self.index
+        }
+    }
+
+    const RANKED: [Ranked; 4] = [
+        Ranked { rank: 0, index: 0 },
+        Ranked { rank: 1, index: 3 },
+        Ranked { rank: 2, index: 1 },
+        Ranked { rank: 3, index: 6 },
+    ];
+
+    #[test]
+    fn get_finds_values_whose_order_differs_from_their_index() {
+        let entries = SortedAndDeduppedVec::new(RANKED.map(|x| (x, ())).to_vec(), |a, b| a.0.cmp(&b.0));
+        let set = SparseScalarLookupSet::from_sorted_and_dedupped(entries);
+        for value in RANKED {
+            assert!(set.contains(&value));
+            assert_eq!(set.get(&value), Some(&value));
+        }
+
+        let missing = Ranked { rank: 4, index: 2 };
+        assert!(!set.contains(&missing));
+        assert_eq!(set.get(&missing), None);
     }
 }
