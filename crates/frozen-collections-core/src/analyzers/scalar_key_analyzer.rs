@@ -18,21 +18,27 @@ pub(crate) enum ScalarKeyAnalysisResult {
 }
 
 /// Look for well-known patterns we can optimize for with integer keys.
+///
+/// The keys must be supplied in their `Ord` order. The dense and sparse layouts depend on this being the same as the
+/// order of the keys' indices, which custom scalars don't guarantee, so anything else is reported as [`General`](ScalarKeyAnalysisResult::General).
 pub(crate) fn analyze_scalar_keys(keys: impl Iterator<Item: Scalar>) -> ScalarKeyAnalysisResult {
     const MAX_SPARSE_MULTIPLIER: usize = 10;
     const ALWAYS_SPARSE_THRESHOLD: usize = 128;
 
-    let mut min = usize::MAX;
-    let mut max = usize::MIN;
-    let mut count = 0;
-    for key in keys {
-        min = min.min(key.index());
-        max = max.max(key.index());
-        count += 1;
-    }
-
-    if count == 0 {
+    let mut indices = keys.map(|key| key.index());
+    let Some(min) = indices.next() else {
         return ScalarKeyAnalysisResult::General;
+    };
+
+    let mut max = min;
+    let mut count = 1;
+    for index in indices {
+        if index <= max {
+            return ScalarKeyAnalysisResult::General;
+        }
+
+        max = index;
+        count += 1;
     }
 
     let Some(needed_count) = (max - min).checked_add(1) else {
@@ -208,6 +214,13 @@ mod tests {
     fn test_analyze_scalar_keys_general() {
         let keys = vec![1, 2, 4, 8, 129].into_iter();
         assert_eq!(analyze_scalar_keys(keys), ScalarKeyAnalysisResult::General);
+    }
+
+    #[test]
+    fn test_analyze_scalar_keys_indices_not_ascending() {
+        assert_eq!(analyze_scalar_keys([0, 2, 1, 3].into_iter()), ScalarKeyAnalysisResult::General);
+        assert_eq!(analyze_scalar_keys([3, 2, 1, 0].into_iter()), ScalarKeyAnalysisResult::General);
+        assert_eq!(analyze_scalar_keys([0, 0, 1].into_iter()), ScalarKeyAnalysisResult::General);
     }
 
     #[test]
