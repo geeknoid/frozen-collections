@@ -8,6 +8,8 @@ on:
     branches: [ main ]
   push:
     branches: [ main ]
+  schedule:
+    - cron: '0 6 * * 1'
 
 jobs:
   testing:
@@ -19,7 +21,7 @@ jobs:
     steps:
       # prep
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup
         uses: ./.github/actions/setup
         with:
@@ -32,7 +34,10 @@ jobs:
         run: cargo build --all-targets --verbose --color always
       - name: Tests
         if: success() || failure()
-        run: cargo nextest run --verbose
+        run: cargo nextest run --all-features --verbose
+      - name: No-Default-Features Core Check
+        if: success() || failure()
+        run: cargo check -p frozen-collections-core --no-default-features --verbose
       - name: Docs
         if: success() || failure()
         env:
@@ -51,7 +56,7 @@ jobs:
     steps:
       # prep
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup
         uses: ./.github/actions/setup
         with:
@@ -67,7 +72,7 @@ jobs:
     steps:
       # prep
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup
         uses: ./.github/actions/setup
         with:
@@ -88,7 +93,7 @@ jobs:
     steps:
       # prep
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup
         uses: ./.github/actions/setup
         with:
@@ -105,30 +110,38 @@ jobs:
         run: cargo fmt -- --check
       - name: Cargo.toml Format
         if: success() || failure()
-        run: cargo sort --check --grouped
+        run: cargo sort --workspace --check --grouped
       - name: Default Features
         if: success() || failure()
         run: cargo ensure-no-default-features
       - name: Dependency Validation
         if: success() || failure()
         run: cargo deny --all-features --color always check all
+      - name: Pin Check for GitHub Actions
+        if: success() || failure()
+        shell: bash
+        run: |
+          if grep -rnE '^\s*-?\s*uses:\s+[^./]' .github/ | grep -vE '@[0-9a-f]{40}(\s|$)'; then
+            echo "Found unpinned GitHub Action reference(s) in .github/"
+            exit 1
+          fi
 
   spell-check:
     runs-on: ubuntu-latest
     steps:
       # prep
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Setup
         uses: ./.github/actions/setup
         with:
           rust-toolchain: RUST_LATEST
-          cargo-tools: CARGO_SPELLCHECK_VERSION
+          cargo-tools: CARGO_SPELLOTRON_VERSION
 
       - name: Check Spelling
-        run: cargo spellcheck --cfg spellcheck.toml --code 1
+        run: cargo spellotron check --no-user-config
 
   extended-analysis:
     name: extended-analysis (${{ matrix.os }})
@@ -146,33 +159,37 @@ jobs:
     steps:
       # prep
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup
         uses: ./.github/actions/setup
         with:
           enable-sccache: true
           rust-toolchain: RUST_NIGHTLY
           rust-components: miri
-          cargo-tools: CARGO_UDEPS_VERSION, CARGO_CAREFUL_VERSION, CARGO_NEXTEST_VERSION
+          cargo-tools: CARGO_UNUSED_DEPS_VERSION, CARGO_CAREFUL_VERSION, CARGO_NEXTEST_VERSION
 
       # execute
-      - name: Udeps
-        run: cargo +${{ env.RUST_NIGHTLY }} udeps --all-features --color always
+      - name: Unused Dependencies
+        run: cargo +${{ env.RUST_NIGHTLY }} unused-deps --workspace
       - name: Careful
         if: success() || failure()
+        env:
+          CARGO_BUILD_WARNINGS: warn
         run: cargo +${{ env.RUST_NIGHTLY }} careful nextest run --all-features --color always --target ${{ matrix.target }}
       - name: Miri
         if: success() || failure()
-        run: cargo +${{ env.RUST_NIGHTLY }} miri test --all-features --test omni_tests
+        run: |
+          cargo +${{ env.RUST_NIGHTLY }} miri test --all-features --test omni_tests
+          cargo +${{ env.RUST_NIGHTLY }} miri test --all-features -p frozen-collections-core --lib
 
   mutation-testing:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
     needs: [testing]
     runs-on: ubuntu-latest
     steps:
       # prep
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Setup
@@ -180,25 +197,25 @@ jobs:
         with:
           enable-sccache: true
           enable-wild-linker: true
-          rust-toolchain: RUST_NIGHTLY
-          cargo-tools: CARGO_MUTANTS_VERSION
+          rust-toolchain: RUST_LATEST
+          cargo-tools: CARGO_GAMMA_VERSION
 
       # execute
       - name: Generate PR Diff
-        run: git diff origin/main...HEAD >diff.txt
+        if: github.event_name == 'pull_request'
+        run: git diff origin/main...HEAD -- crates/frozen-collections crates/frozen-collections-core crates/frozen-collections-macros >diff.txt
       - name: Mutate Diff
+        if: github.event_name == 'pull_request'
         timeout-minutes: 45
         run: |
-          set +e
-          cargo mutants --test-workspace=true --colors=never --jobs=2 --build-timeout=120 --cap-lints=true --in-diff diff.txt
-          exit_code=$?
-          # Exit code 3 means timeouts only (e.g. infinite loops in const fn evaluation).
-          # These are effectively caught mutations, so treat them as success.
-          if [ "$exit_code" -eq 0 ] || [ "$exit_code" -eq 3 ]; then
-            exit 0
-          else
-            exit "$exit_code"
-          fi
+          rm -rf target/cargo-gamma
+          cargo gamma run --workspace --all-features --in-diff diff.txt --min-score 100 --color=never
+      - name: Mutate Full Workspace
+        if: github.event_name == 'schedule'
+        timeout-minutes: 45
+        run: |
+          rm -rf target/cargo-gamma
+          cargo gamma run --workspace --all-features --min-score 100 --color=never
 
   coverage:
     runs-on: ${{ matrix.os }}
@@ -209,7 +226,7 @@ jobs:
     steps:
       # prep
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup
         uses: ./.github/actions/setup
         with:
@@ -220,9 +237,9 @@ jobs:
 
       # execute
       - name: Generate Coverage
-        run: cargo +${{ env.RUST_NIGHTLY }} llvm-cov --all-features --workspace --lcov --output-path lcov-all.info
+        run: cargo +${{ env.RUST_NIGHTLY }} llvm-cov --all-features --workspace --fail-under-lines 99 --lcov --output-path lcov-all.info
       - name: Upload Coverage to Codecov
-        uses: codecov/codecov-action@v7.0.0
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: lcov-all.info

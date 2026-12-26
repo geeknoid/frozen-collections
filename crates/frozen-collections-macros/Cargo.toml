@@ -1,0 +1,28 @@
+[package]
+name = "frozen-collections-macros"
+description = "Macros to support frozen collections"
+readme = "README.md"
+authors.workspace = true
+version.workspace = true
+edition.workspace = true
+categories.workspace = true
+keywords.workspace = true
+repository.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "frozen_collections_macros"
+path = "src/lib.rs"
+proc-macro = true
+
+[features]
+compact_str = ["frozen-collections-core/compact_str"]
+std = ["frozen-collections-core/std"]
+
+[dependencies]
+frozen-collections-core = { workspace = true, features = ["macros"] }
+proc-macro2 = { workspace = true, features = ["proc-macro"] }
+
+[lints]
+workspace = true

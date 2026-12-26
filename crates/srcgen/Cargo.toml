@@ -1,0 +1,20 @@
+[package]
+name = "srcgen"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+frozen-collections = { workspace = true, features = ["emit"] }
+proc-macro2 = { workspace = true }
+syn = { workspace = true }
+
+[dev-dependencies]
+frozen-collections = { workspace = true, features = ["emit"] }
+proc-macro2 = { workspace = true }
+syn = { workspace = true }
+
+[lints]
+workspace = true
