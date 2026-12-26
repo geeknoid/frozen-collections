@@ -29,7 +29,7 @@ Every case probes `N` present keys and `N` absent keys (50% hit rate). Collectio
 - **Host:** `MARTIN-RTX` (unknown, 20 logical CPUs, `Linux 6.18.58.1-microsoft-standard-WSL2`, `aarch64`)
 - **Rust toolchain:** `rustc 1.101.0 (4fe83d837 2026-12-22)` (`cargo 1.101.0 (6b5fa4792 2026-12-16)`); target `aarch64-unknown-linux-gnu`
 - **Measurement tools:** `valgrind-3.26.0`, `gungraun-runner 0.20.0`
-- **Source:** revision `596c4ff85935e45c0f9f8b4030dd24d8f0d81266` (uncommitted changes present)
+- **Source:** revision `ff905b1835574d0bbeb90fc18f652ef549ef026c` (uncommitted changes present)
 
 ## Benchmark Results
 
@@ -39,10 +39,10 @@ Scalar sets whose keys form a contiguous integer range.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzScalarSet` | `fz_scalar_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 132.2 Ir (1.00x) | 40.0 Ir (3.30x fewer) | 23.7 Ir (5.58x fewer) | 16.0 Ir (8.26x fewer) |
-| `16` | 32 | 126.3 Ir (1.00x) | 36.3 Ir (3.48x fewer) | 19.5 Ir (6.49x fewer) | 13.8 Ir (9.14x fewer) |
-| `256` | 512 | 124.8 Ir (1.00x) | 37.3 Ir (3.34x fewer) | 18.6 Ir (6.73x fewer) | 14.6 Ir (8.52x fewer) |
-| `1000` | 2,000 | 125.0 Ir (1.00x) | 36.2 Ir (3.45x fewer) | 18.5 Ir (6.75x fewer) | 14.5 Ir (8.60x fewer) |
+| `3` | 6 | 131.7 Ir (1.00x) | 39.3 Ir (3.35x fewer) | 24.2 Ir (5.45x fewer) | 16.0 Ir (8.23x fewer) |
+| `16` | 32 | 126.2 Ir (1.00x) | 36.2 Ir (3.49x fewer) | 20.4 Ir (6.19x fewer) | 13.8 Ir (9.14x fewer) |
+| `256` | 512 | 124.8 Ir (1.00x) | 35.3 Ir (3.53x fewer) | 19.6 Ir (6.38x fewer) | 14.6 Ir (8.52x fewer) |
+| `1000` | 2,000 | 124.9 Ir (1.00x) | 35.2 Ir (3.55x fewer) | 19.5 Ir (6.40x fewer) | 14.5 Ir (8.59x fewer) |
 
 ### sparse_scalar
 
@@ -50,10 +50,10 @@ Scalar sets whose keys form a non-contiguous integer range.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzScalarSet` | `fz_scalar_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 132.2 Ir (1.00x) | 40.0 Ir (3.30x fewer) | 27.0 Ir (4.90x fewer) | 21.0 Ir (6.29x fewer) |
-| `16` | 32 | 126.6 Ir (1.00x) | 35.9 Ir (3.52x fewer) | 22.1 Ir (5.72x fewer) | 17.3 Ir (7.33x fewer) |
-| `256` | 512 | 125.5 Ir (1.00x) | 36.8 Ir (3.41x fewer) | 21.1 Ir (5.96x fewer) | 18.2 Ir (6.91x fewer) |
-| `1000` | 2,000 | 125.1 Ir (1.00x) | 36.7 Ir (3.40x fewer) | 21.0 Ir (5.95x fewer) | 18.0 Ir (6.93x fewer) |
+| `3` | 6 | 131.7 Ir (1.00x) | 39.3 Ir (3.35x fewer) | 25.7 Ir (5.13x fewer) | 19.5 Ir (6.75x fewer) |
+| `16` | 32 | 126.2 Ir (1.00x) | 36.5 Ir (3.45x fewer) | 21.9 Ir (5.77x fewer) | 16.5 Ir (7.63x fewer) |
+| `256` | 512 | 125.6 Ir (1.00x) | 35.3 Ir (3.56x fewer) | 21.1 Ir (5.96x fewer) | 18.2 Ir (6.91x fewer) |
+| `1000` | 2,000 | 125.1 Ir (1.00x) | 35.2 Ir (3.55x fewer) | 21.0 Ir (5.95x fewer) | 17.6 Ir (7.12x fewer) |
 
 ### random_scalar
 
@@ -61,10 +61,10 @@ Scalar sets whose keys are randomly distributed across `i32`.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzScalarSet` | `fz_scalar_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 131.7 Ir (1.00x) | 39.3 Ir (3.35x fewer) | 32.5 Ir (4.05x fewer) | 17.7 Ir (7.45x fewer) |
-| `16` | 32 | 125.8 Ir (1.00x) | 36.2 Ir (3.48x fewer) | 29.7 Ir (4.24x fewer) | 29.7 Ir (4.24x fewer) |
-| `256` | 512 | 125.0 Ir (1.00x) | 35.4 Ir (3.53x fewer) | 30.7 Ir (4.07x fewer) | 30.7 Ir (4.07x fewer) |
-| `1000` | 2,000 | 124.9 Ir (1.00x) | 35.5 Ir (3.52x fewer) | 30.4 Ir (4.11x fewer) | 30.4 Ir (4.11x fewer) |
+| `3` | 6 | 131.7 Ir (1.00x) | 39.3 Ir (3.35x fewer) | 33.5 Ir (3.93x fewer) | 17.7 Ir (7.45x fewer) |
+| `16` | 32 | 125.8 Ir (1.00x) | 36.6 Ir (3.44x fewer) | 27.8 Ir (4.52x fewer) | 15.7 Ir (8.01x fewer) |
+| `256` | 512 | 125.1 Ir (1.00x) | 35.2 Ir (3.55x fewer) | 32.3 Ir (3.87x fewer) | 27.4 Ir (4.57x fewer) |
+| `1000` | 2,000 | 124.8 Ir (1.00x) | 35.4 Ir (3.53x fewer) | 31.5 Ir (3.96x fewer) | 28.5 Ir (4.37x fewer) |
 
 ### random_string
 
@@ -72,10 +72,10 @@ String sets whose keys are random lowercase ASCII strings.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzStringSet` | `fz_string_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 222.3 Ir (1.00x) | 91.0 Ir (2.44x fewer) | 99.7 Ir (2.23x fewer) | 53.7 Ir (4.14x fewer) |
-| `16` | 32 | 215.2 Ir (1.00x) | 86.7 Ir (2.48x fewer) | 93.2 Ir (2.31x fewer) | 69.7 Ir (3.09x fewer) |
-| `256` | 512 | 214.5 Ir (1.00x) | 87.5 Ir (2.45x fewer) | 97.2 Ir (2.21x fewer) | 68.3 Ir (3.14x fewer) |
-| `1000` | 2,000 | 213.9 Ir (1.00x) | 87.0 Ir (2.46x fewer) | 97.7 Ir (2.19x fewer) | 68.9 Ir (3.10x fewer) |
+| `3` | 6 | 222.3 Ir (1.00x) | 91.0 Ir (2.44x fewer) | 98.7 Ir (2.25x fewer) | 53.7 Ir (4.14x fewer) |
+| `16` | 32 | 215.2 Ir (1.00x) | 86.3 Ir (2.49x fewer) | 97.8 Ir (2.20x fewer) | 44.4 Ir (4.85x fewer) |
+| `256` | 512 | 214.2 Ir (1.00x) | 87.0 Ir (2.46x fewer) | 98.1 Ir (2.18x fewer) | 60.5 Ir (3.54x fewer) |
+| `1000` | 2,000 | 213.6 Ir (1.00x) | 87.1 Ir (2.45x fewer) | 97.7 Ir (2.19x fewer) | 62.2 Ir (3.43x fewer) |
 
 ### prefixed_string
 
@@ -83,10 +83,10 @@ String sets whose keys share a common `Color-` prefix.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzStringSet` | `fz_string_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 233.3 Ir (1.00x) | 105.7 Ir (2.21x fewer) | 100.5 Ir (2.32x fewer) | 53.5 Ir (4.36x fewer) |
-| `16` | 32 | 225.9 Ir (1.00x) | 98.5 Ir (2.29x fewer) | 93.8 Ir (2.41x fewer) | 70.1 Ir (3.22x fewer) |
-| `256` | 512 | 227.1 Ir (1.00x) | 96.0 Ir (2.37x fewer) | 97.5 Ir (2.33x fewer) | 68.4 Ir (3.32x fewer) |
-| `1000` | 2,000 | 226.3 Ir (1.00x) | 95.3 Ir (2.38x fewer) | 97.9 Ir (2.31x fewer) | 69.1 Ir (3.28x fewer) |
+| `3` | 6 | 231.3 Ir (1.00x) | 105.7 Ir (2.19x fewer) | 99.5 Ir (2.32x fewer) | 53.5 Ir (4.32x fewer) |
+| `16` | 32 | 225.9 Ir (1.00x) | 98.5 Ir (2.29x fewer) | 98.2 Ir (2.30x fewer) | 45.0 Ir (5.02x fewer) |
+| `256` | 512 | 226.8 Ir (1.00x) | 95.5 Ir (2.38x fewer) | 98.3 Ir (2.31x fewer) | 60.7 Ir (3.74x fewer) |
+| `1000` | 2,000 | 226.2 Ir (1.00x) | 95.3 Ir (2.37x fewer) | 97.9 Ir (2.31x fewer) | 62.4 Ir (3.63x fewer) |
 
 ### hashed
 
@@ -94,10 +94,10 @@ Sets of composite `Record { name: String, age: i32 }` keys.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzHashSet` | `fz_hash_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 285.3 Ir (1.00x) | 82.0 Ir (3.48x fewer) | 76.7 Ir (3.72x fewer) | 46.2 Ir (6.18x fewer) |
-| `16` | 32 | 267.0 Ir (1.00x) | 75.7 Ir (3.53x fewer) | 71.0 Ir (3.76x fewer) | 65.6 Ir (4.07x fewer) |
-| `256` | 512 | 262.7 Ir (1.00x) | 74.8 Ir (3.51x fewer) | 71.6 Ir (3.67x fewer) | 71.8 Ir (3.66x fewer) |
-| `1000` | 2,000 | 262.7 Ir (1.00x) | 74.8 Ir (3.51x fewer) | 71.4 Ir (3.68x fewer) | 71.3 Ir (3.68x fewer) |
+| `3` | 6 | 285.3 Ir (1.00x) | 82.0 Ir (3.48x fewer) | 71.5 Ir (3.99x fewer) | 71.5 Ir (3.99x fewer) |
+| `16` | 32 | 267.0 Ir (1.00x) | 76.1 Ir (3.51x fewer) | 66.1 Ir (4.04x fewer) | 66.6 Ir (4.01x fewer) |
+| `256` | 512 | 262.9 Ir (1.00x) | 74.7 Ir (3.52x fewer) | 71.4 Ir (3.68x fewer) | 71.6 Ir (3.67x fewer) |
+| `1000` | 2,000 | 262.9 Ir (1.00x) | 74.7 Ir (3.52x fewer) | 71.4 Ir (3.68x fewer) | 71.6 Ir (3.67x fewer) |
 
 ### ordered
 
@@ -105,12 +105,8 @@ Ordered sets of composite `Record { name: String, age: i32 }` keys.
 
 | Size | Probes | `BTreeSet` | `FzOrderedSet` | `fz_ordered_set` |
 |---:|---:|---:|---:|---:|
-| `3` | 6 | 130.5 Ir (1.00x) | 108.5 Ir (1.20x fewer) | 46.2 Ir (2.83x fewer) |
-| `16` | 32 | 298.3 Ir (1.00x) | 188.1 Ir (1.59x fewer) | 193.5 Ir (1.54x fewer) |
-| `256` | 512 | 631.0 Ir (1.00x) | 354.5 Ir (1.78x fewer) | 355.0 Ir (1.78x fewer) |
-| `1000` | 2,000 | 781.8 Ir (1.00x) | 441.7 Ir (1.77x fewer) | 442.3 Ir (1.77x fewer) |
-
-## Allocations
-
-All **108** measured lookup cases performed **0 heap allocations** (0 allocated bytes).
+| `3` | 6 | 130.5 Ir (1.00x) | 108.5 Ir (1.20x fewer) | 108.5 Ir (1.20x fewer) |
+| `16` | 32 | 298.3 Ir (1.00x) | 188.1 Ir (1.59x fewer) | 188.1 Ir (1.59x fewer) |
+| `256` | 512 | 631.0 Ir (1.00x) | 354.5 Ir (1.78x fewer) | 354.5 Ir (1.78x fewer) |
+| `1000` | 2,000 | 781.8 Ir (1.00x) | 441.7 Ir (1.77x fewer) | 441.7 Ir (1.77x fewer) |
 

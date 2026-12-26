@@ -1,9 +1,9 @@
 //! Implementation of left range hasher.
 
 use crate::DefaultBuildHasher;
-use crate::traits::Hasher;
+use crate::traits::{Hasher, StrBytesHasher};
 use crate::utils::cold;
-use core::hash::{BuildHasher, Hash};
+use core::hash::BuildHasher;
 use core::ops::Range;
 
 /// Hashes a portion of a left-aligned slice.
@@ -23,20 +23,19 @@ impl<BH> LeftRangeHasher<BH> {
     }
 }
 
-impl<T, BH> Hasher<[T]> for LeftRangeHasher<BH>
+impl<BH> Hasher<[u8]> for LeftRangeHasher<BH>
 where
-    T: Hash,
     BH: BuildHasher,
 {
     #[inline]
-    fn hash_one(&self, value: &[T]) -> u64 {
+    fn hash_one(&self, value: &[u8]) -> u64 {
         if value.len() < self.range.end {
             // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
             cold();
             return 0;
         }
 
-        self.bh.hash_one(&value[self.range.start..self.range.end])
+        crate::hashers::hash_byte_slice(&self.bh, &value[self.range.start..self.range.end])
     }
 }
 
@@ -46,14 +45,7 @@ where
 {
     #[inline]
     fn hash_one(&self, value: &str) -> u64 {
-        let b = value.as_bytes();
-        if b.len() < self.range.end {
-            // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
-            cold();
-            return 0;
-        }
-
-        self.bh.hash_one(&b[self.range.start..self.range.end])
+        self.hash_one(value.as_bytes())
     }
 }
 
@@ -64,14 +56,7 @@ where
 {
     #[inline]
     fn hash_one(&self, value: &AR) -> u64 {
-        let b = value.as_ref().as_bytes();
-        if b.len() < self.range.end {
-            // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
-            cold();
-            return 0;
-        }
-
-        self.bh.hash_one(&b[self.range.start..self.range.end])
+        self.hash_one(value.as_ref().as_bytes())
     }
 }
 
@@ -84,6 +69,8 @@ where
     }
 }
 
+impl<BH> StrBytesHasher for LeftRangeHasher<BH> where BH: BuildHasher {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,14 +81,14 @@ mod tests {
     fn test_left_range_hasher_hash_slice() {
         let hasher = LeftRangeHasher::new(RandomState::default(), 0..3);
         assert_eq!(
-            hasher.hash_one(vec![1, 2, 3, 4].as_slice()),
-            hasher.bh.hash_one(vec![1, 2, 3].as_slice())
+            hasher.hash_one(vec![1u8, 2, 3, 4].as_slice()),
+            crate::hashers::hash_byte_slice(&hasher.bh, &[1, 2, 3])
         );
         assert_eq!(
-            hasher.hash_one(vec![1, 2, 3].as_slice()),
-            hasher.bh.hash_one(vec![1, 2, 3].as_slice())
+            hasher.hash_one(vec![1u8, 2, 3].as_slice()),
+            crate::hashers::hash_byte_slice(&hasher.bh, &[1, 2, 3])
         );
-        assert_eq!(hasher.hash_one(vec![1, 2].as_slice()), 0);
+        assert_eq!(hasher.hash_one(vec![1u8, 2].as_slice()), 0);
     }
 
     #[test]

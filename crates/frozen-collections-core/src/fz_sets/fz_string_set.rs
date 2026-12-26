@@ -132,6 +132,30 @@ impl<T, BH> FzStringSet<T, BH> {
         self.map.contains_key(value)
     }
 
+    /// Returns a reference to the value in the set matching the raw UTF-8 byte slice,
+    /// without requiring UTF-8 validation of the query slice.
+    #[inline]
+    #[must_use]
+    pub fn get_bytes(&self, value: impl AsRef<[u8]>) -> Option<&T>
+    where
+        T: AsRef<str>,
+        BH: BuildHasher,
+    {
+        Some(self.map.get_key_value_bytes(value)?.0)
+    }
+
+    /// Returns `true` if the set contains a value matching the raw UTF-8 byte slice,
+    /// without requiring UTF-8 validation of the query slice.
+    #[inline]
+    #[must_use]
+    pub fn contains_bytes(&self, value: impl AsRef<[u8]>) -> bool
+    where
+        T: AsRef<str>,
+        BH: BuildHasher,
+    {
+        self.map.contains_key_bytes(value)
+    }
+
     #[doc = include_str!("../doc_snippets/len.md")]
     #[inline]
     #[must_use]

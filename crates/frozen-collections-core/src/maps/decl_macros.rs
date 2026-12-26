@@ -373,6 +373,65 @@ macro_rules! hash_primary_funcs {
                 .contains(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
         }
 
+        /// Returns a reference to the value corresponding to the raw UTF-8 byte slice key,
+        /// without requiring UTF-8 validation of the query slice.
+        #[inline]
+        #[must_use]
+        pub fn get_bytes(&self, key: impl AsRef<[u8]>) -> Option<&V>
+        where
+            K: AsRef<str>,
+            H: StrBytesHasher,
+        {
+            let key = key.as_ref();
+            self.entries
+                .find(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .map(|(_, v)| v)
+        }
+
+        /// Returns a mutable reference to the value corresponding to the raw UTF-8 byte slice key,
+        /// without requiring UTF-8 validation of the query slice.
+        #[inline]
+        #[must_use]
+        pub fn get_bytes_mut(&mut self, key: impl AsRef<[u8]>) -> Option<&mut V>
+        where
+            K: AsRef<str>,
+            H: StrBytesHasher,
+        {
+            let key = key.as_ref();
+            self.entries
+                .find_mut(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .map(|(_, v)| v)
+        }
+
+        /// Returns the key-value pair corresponding to the raw UTF-8 byte slice key,
+        /// without requiring UTF-8 validation of the query slice.
+        #[inline]
+        #[must_use]
+        pub fn get_key_value_bytes(&self, key: impl AsRef<[u8]>) -> Option<(&K, &V)>
+        where
+            K: AsRef<str>,
+            H: StrBytesHasher,
+        {
+            let key = key.as_ref();
+            self.entries
+                .find(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .map(|(k, v)| (k, v))
+        }
+
+        /// Returns `true` if the map contains a value for the raw UTF-8 byte slice key,
+        /// without requiring UTF-8 validation of the query slice.
+        #[inline]
+        #[must_use]
+        pub fn contains_key_bytes(&self, key: impl AsRef<[u8]>) -> bool
+        where
+            K: AsRef<str>,
+            H: StrBytesHasher,
+        {
+            let key = key.as_ref();
+            self.entries
+                .contains(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+        }
+
         #[inline]
         fn find_index<Q>(&self, key: &Q) -> Option<usize>
         where
@@ -613,6 +672,82 @@ macro_rules! scan_primary_funcs {
             let mut result = false;
             for entry in &self.entries {
                 if key.equivalent(&entry.0) {
+                    result = true;
+                }
+            }
+
+            result
+        }
+
+        /// Returns a reference to the value corresponding to the raw UTF-8 byte slice key,
+        /// without requiring UTF-8 validation of the query slice.
+        #[inline]
+        #[must_use]
+        pub fn get_bytes(&self, key: impl AsRef<[u8]>) -> Option<&V>
+        where
+            K: AsRef<str>,
+        {
+            let key = key.as_ref();
+            let mut result = None;
+            for entry in &self.entries {
+                if entry.0.as_ref().as_bytes() == key {
+                    result = Some(&entry.1);
+                }
+            }
+
+            result
+        }
+
+        /// Returns a mutable reference to the value corresponding to the raw UTF-8 byte slice key,
+        /// without requiring UTF-8 validation of the query slice.
+        #[inline]
+        #[must_use]
+        pub fn get_bytes_mut(&mut self, key: impl AsRef<[u8]>) -> Option<&mut V>
+        where
+            K: AsRef<str>,
+        {
+            let key = key.as_ref();
+            let mut result = None;
+            for entry in &mut self.entries {
+                if entry.0.as_ref().as_bytes() == key {
+                    result = Some(&mut entry.1);
+                }
+            }
+
+            result
+        }
+
+        /// Returns the key-value pair corresponding to the raw UTF-8 byte slice key,
+        /// without requiring UTF-8 validation of the query slice.
+        #[inline]
+        #[must_use]
+        pub fn get_key_value_bytes(&self, key: impl AsRef<[u8]>) -> Option<(&K, &V)>
+        where
+            K: AsRef<str>,
+        {
+            let key = key.as_ref();
+            let mut result = None;
+            for entry in &self.entries {
+                if entry.0.as_ref().as_bytes() == key {
+                    result = Some((&entry.0, &entry.1));
+                }
+            }
+
+            result
+        }
+
+        /// Returns `true` if the map contains a value for the raw UTF-8 byte slice key,
+        /// without requiring UTF-8 validation of the query slice.
+        #[inline]
+        #[must_use]
+        pub fn contains_key_bytes(&self, key: impl AsRef<[u8]>) -> bool
+        where
+            K: AsRef<str>,
+        {
+            let key = key.as_ref();
+            let mut result = false;
+            for entry in &self.entries {
+                if entry.0.as_ref().as_bytes() == key {
                     result = true;
                 }
             }

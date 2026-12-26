@@ -323,3 +323,136 @@ fn non_literal_key_string_map_explicit_types() {
         assert!(!s_cs.contains("Missing"));
     }
 }
+
+#[test]
+fn byte_slice_lookups_on_string_collections() {
+    use frozen_collections::{FzStringMap, FzStringSet};
+
+    let invalid_utf8: &[u8] = &[0xFF, 0xFE, 0x80, 0x81];
+
+    // 1. Inline scan (< 4 entries) + empty
+    fz_string_map!(let empty_map: EmptyMap<&'static str, i32>, {});
+    assert_eq!(empty_map.get_bytes(b"a"), None);
+    assert!(!empty_map.contains_key_bytes(b"a"));
+
+    fz_string_set!(let empty_set: EmptySet<&'static str>, {});
+    assert_eq!(empty_set.get_bytes(b"a"), None);
+    assert!(!empty_set.contains_bytes(b"a"));
+
+    let mut scan_map = fz_string_map!({ "alpha": 1, "🦀": 2 });
+    assert_eq!(scan_map.get_bytes(b"alpha"), Some(&1));
+    assert_eq!(scan_map.get_bytes("🦀".as_bytes()), Some(&2));
+    assert_eq!(scan_map.get_bytes(b"missing"), None);
+    assert_eq!(scan_map.get_bytes(invalid_utf8), None);
+    assert_eq!(scan_map.get_key_value_bytes(b"alpha"), Some((&"alpha", &1)));
+    assert!(scan_map.contains_key_bytes(b"alpha"));
+    assert!(!scan_map.contains_key_bytes(invalid_utf8));
+    *scan_map.get_bytes_mut(b"alpha").unwrap() = 10;
+    assert_eq!(scan_map.get_bytes(b"alpha"), Some(&10));
+    assert_eq!(scan_map.get_bytes_mut(invalid_utf8), None);
+
+    let scan_set = fz_string_set!({ "alpha", "🦀" });
+    assert_eq!(scan_set.get_bytes(b"alpha"), Some(&"alpha"));
+    assert!(scan_set.contains_bytes("🦀".as_bytes()));
+    assert!(!scan_set.contains_bytes(invalid_utf8));
+
+    // 2. Inline hash: left-range, right-range, length, and general (BytesHasher)
+    let mut left_map = fz_string_map!({ "pre_a": 1, "pre_b": 2, "pre_c": 3, "pre_d": 4, "pre_e": 5 });
+    assert_eq!(left_map.get_bytes(b"pre_c"), Some(&3));
+    assert_eq!(left_map.get_key_value_bytes(b"pre_e"), Some((&"pre_e", &5)));
+    assert!(left_map.contains_key_bytes(b"pre_a"));
+    assert!(!left_map.contains_key_bytes(invalid_utf8));
+    *left_map.get_bytes_mut(b"pre_b").unwrap() = 20;
+    assert_eq!(left_map.get_bytes(b"pre_b"), Some(&20));
+
+    let right_set = fz_string_set!({ "xxA", "xxB", "xxC", "xxD", "xxx", "xxxE" });
+    assert!(right_set.contains_bytes(b"xxxE"));
+    assert_eq!(right_set.get_bytes(b"xxA"), Some(&"xxA"));
+    assert!(!right_set.contains_bytes(invalid_utf8));
+
+    let len_set = fz_string_set!({ "a", "bb", "ccc", "dddd", "eeeee", "ffffff" });
+    assert!(len_set.contains_bytes(b"dddd"));
+    assert!(!len_set.contains_bytes(b"xxxx"));
+    assert!(!len_set.contains_bytes(invalid_utf8));
+
+    let gen_map = fz_string_map!({ "AAA": 1, "1AA": 2, "A1A": 3, "AA1": 4, "BBB": 5, "1BB": 6, "B1B": 7, "BB1": 8 });
+    assert_eq!(gen_map.get_bytes(b"A1A"), Some(&3));
+    assert_eq!(gen_map.get_bytes(b"BB1"), Some(&8));
+    assert_eq!(gen_map.get_bytes(invalid_utf8), None);
+
+    // 3. Runtime FzStringMap / FzStringSet across all 4 strategies
+    let strategies: [&[&str]; 4] = [
+        &["pre_a", "pre_b", "pre_c", "pre_d", "pre_e"],
+        &["xxA", "xxB", "xxC", "xxD", "xxx", "xxxE"],
+        &["a", "bb", "ccc", "dddd", "eeeee", "ffffff"],
+        &["AAA", "1AA", "A1A", "AA1", "BBB", "1BB", "B1B", "BB1"],
+    ];
+
+    for keys in strategies {
+        let entries: Vec<(&str, usize)> = keys.iter().enumerate().map(|(i, &k)| (k, i)).collect();
+        let mut map = FzStringMap::new(entries);
+        let set = FzStringSet::new(keys.to_vec());
+
+        for (i, &k) in keys.iter().enumerate() {
+            let bytes = k.as_bytes();
+            assert_eq!(map.get_bytes(bytes), Some(&i));
+            assert_eq!(map.get_key_value_bytes(bytes).map(|(ek, v)| (ek.as_ref(), *v)), Some((k, i)));
+            assert!(map.contains_key_bytes(bytes));
+            *map.get_bytes_mut(bytes).unwrap() = i + 100;
+            assert_eq!(map.get_bytes(bytes), Some(&(i + 100)));
+
+            assert!(set.contains_bytes(bytes));
+            assert_eq!(set.get_bytes(bytes).map(AsRef::as_ref), Some(k));
+        }
+
+        assert_eq!(map.get_bytes(b"not_present"), None);
+        assert_eq!(map.get_bytes(invalid_utf8), None);
+        assert_eq!(map.get_bytes_mut(invalid_utf8), None);
+        assert!(!map.contains_key_bytes(invalid_utf8));
+        assert!(!set.contains_bytes(invalid_utf8));
+        assert_eq!(set.get_bytes(invalid_utf8), None);
+    }
+}
+
+#[test]
+fn non_contiguous_byte_positions_string_collections() {
+    // Mixed short key ("x") + long shared-prefix URLs: contiguous subslice fails,
+    // InlineBytePositionsHasher picks offset 26 (1 byte + len) instead of hashing all 32 bytes.
+    let expanded = fz_string_set_macro(quote!({
+        "x",
+        "http://example.com/api/v1/users",
+        "http://example.com/api/v1/posts",
+        "http://example.com/api/v1/comments",
+        "http://example.com/api/v1/likes",
+        "http://example.com/api/v1/tags",
+    }))
+    .unwrap()
+    .to_string();
+    assert!(
+        expanded.contains("InlineBytePositionsHasher"),
+        "expected InlineBytePositionsHasher, got: {expanded}"
+    );
+
+    let url_set = fz_string_set!({
+        "x",
+        "http://example.com/api/v1/users",
+        "http://example.com/api/v1/posts",
+        "http://example.com/api/v1/comments",
+        "http://example.com/api/v1/likes",
+        "http://example.com/api/v1/tags",
+    });
+    assert!(url_set.contains("x"));
+    assert!(url_set.contains("http://example.com/api/v1/comments"));
+    assert!(url_set.contains_bytes(b"http://example.com/api/v1/likes"));
+    assert!(!url_set.contains("http://example.com/api/v1/other"));
+    assert!(!url_set.contains_bytes([0xFF, 0xFE]));
+
+    // Scattered differing bytes at non-contiguous offsets (2 and 6) in 8-byte keys.
+    let scattered_map = fz_string_map!({
+        "aa0bbb0z": 1, "aa0bbb1z": 2, "aa1bbb0z": 3, "aa1bbb1z": 4,
+        "aa2bbb0z": 5, "aa2bbb1z": 6, "aa3bbb0z": 7, "aa3bbb1z": 8,
+    });
+    assert_eq!(scattered_map.get("aa1bbb0z"), Some(&3));
+    assert_eq!(scattered_map.get_bytes(b"aa3bbb1z"), Some(&8));
+    assert_eq!(scattered_map.get("aa9bbb9z"), None);
+}

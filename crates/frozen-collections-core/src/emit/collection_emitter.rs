@@ -1,11 +1,13 @@
 //! Implementation of collection emitter.
 
-use crate::analyzers::{ScalarKeyAnalysisResult, SliceKeyAnalysisResult, analyze_scalar_keys, analyze_slice_keys};
+use crate::analyzers::{
+    ScalarKeyAnalysisResult, SliceKeyAnalysisResult, analyze_scalar_keys, analyze_slice_keys, find_byte_positions, find_scalar_magic,
+};
 #[cfg(feature = "compact_str")]
 use crate::analyzers::{StringKeyType, analyze_string_key_type};
 use crate::emit::collection_entry::CollectionEntry;
 use crate::emit::generator::{Generator, Output};
-use crate::hashers::{BridgeHasher, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher};
+use crate::hashers::{BridgeHasher, BytesHasher, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher};
 use crate::traits::{Hasher, Scalar};
 use crate::utils::{DeduppedVec, SortedAndDeduppedVec};
 use foldhash::fast::FixedState;
@@ -328,12 +330,42 @@ impl CollectionEmitter {
                 if entries.len() < 8 {
                     generator.gen_inline_scan(entries.into())
                 } else {
-                    generator.gen_inline_hash(
-                        entries.into(),
-                        &ScalarHasher,
-                        &quote! { ::frozen_collections::hashers::ScalarHasher },
-                        &quote! { ::frozen_collections::hashers::ScalarHasher {} },
-                    )
+                    // Magic hashing consumes every index bit, so it needs the index computed here on the host to match the
+                    // one computed on the target. ScalarHasher only consumes low-order bits, which match even for `isize`.
+                    let magic = if K::TARGET_DEPENDENT_INDEX {
+                        None
+                    } else {
+                        let key_indices: Vec<usize> = entries.iter().map(|e| e.key.index()).collect();
+                        find_scalar_magic(&key_indices)
+                    };
+
+                    if let Some((mul, shift)) = magic {
+                        struct MagicHasher {
+                            mul: u64,
+                            shift: u32,
+                        }
+                        impl<T: Scalar> Hasher<T> for MagicHasher {
+                            fn hash_one(&self, value: &T) -> u64 {
+                                (value.index() as u64).wrapping_mul(self.mul) >> self.shift
+                            }
+                        }
+
+                        let mul_lit = Generator::inject_underscores(mul.to_token_stream());
+                        let shift_lit = Generator::inject_underscores(shift.to_token_stream());
+                        generator.gen_inline_hash(
+                            entries.into(),
+                            &MagicHasher { mul, shift },
+                            &quote! { ::frozen_collections::hashers::InlineScalarMagicHasher::<#mul_lit, #shift_lit> },
+                            &quote! { ::frozen_collections::hashers::InlineScalarMagicHasher::<#mul_lit, #shift_lit> },
+                        )
+                    } else {
+                        generator.gen_inline_hash(
+                            entries.into(),
+                            &ScalarHasher,
+                            &quote! { ::frozen_collections::hashers::ScalarHasher },
+                            &quote! { ::frozen_collections::hashers::ScalarHasher {} },
+                        )
+                    }
                 }
             }
         };
@@ -432,13 +464,48 @@ impl CollectionEmitter {
                 }
 
                 SliceKeyAnalysisResult::General => {
-                    let hasher = BridgeHasher::new(bh);
-                    let seed = Generator::inject_underscores(seed.to_token_stream());
+                    let key_bytes: Vec<&[u8]> = entries.iter().map(|x| x.key.as_bytes()).collect();
+                    if let Some((positions, count, mul)) = find_byte_positions(&key_bytes) {
+                        struct BytePosHasher {
+                            positions: [usize; 4],
+                            count: usize,
+                            mul: u64,
+                        }
+                        impl Hasher<String> for BytePosHasher {
+                            fn hash_one(&self, value: &String) -> u64 {
+                                let bytes = value.as_bytes();
+                                let mut packed = (bytes.len() as u64) << 32;
+                                for (i, &pos) in self.positions.iter().enumerate().take(self.count) {
+                                    let b = u64::from(bytes.get(pos).copied().unwrap_or(0));
+                                    packed |= b << (i * 8);
+                                }
+                                let h = packed.wrapping_mul(self.mul);
+                                h ^ (h >> 32)
+                            }
+                        }
 
-                    generator.gen_inline_hash(entries,
-                                              &hasher,
-                                              &quote!(::frozen_collections::hashers::BridgeHasher<::frozen_collections::foldhash::FixedState>),
-                                              &quote!(::frozen_collections::hashers::BridgeHasher::new(::frozen_collections::foldhash::FixedState::with_seed(#seed))))
+                        let p0 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[0]).to_token_stream());
+                        let p1 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[1]).to_token_stream());
+                        let p2 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[2]).to_token_stream());
+                        let p3 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[3]).to_token_stream());
+                        let count_lit = Generator::inject_underscores(Literal::usize_unsuffixed(count).to_token_stream());
+                        let mul_lit = Generator::inject_underscores(mul.to_token_stream());
+
+                        generator.gen_inline_hash(
+                            entries,
+                            &BytePosHasher { positions, count, mul },
+                            &quote!(::frozen_collections::hashers::InlineBytePositionsHasher::<#p0, #p1, #p2, #p3, #count_lit, #mul_lit>),
+                            &quote!(::frozen_collections::hashers::InlineBytePositionsHasher::<#p0, #p1, #p2, #p3, #count_lit, #mul_lit>),
+                        )
+                    } else {
+                        let hasher = BytesHasher::new(bh);
+                        let seed = Generator::inject_underscores(seed.to_token_stream());
+
+                        generator.gen_inline_hash(entries,
+                                                  &hasher,
+                                                  &quote!(::frozen_collections::hashers::BytesHasher<::frozen_collections::foldhash::FixedState>),
+                                                  &quote!(::frozen_collections::hashers::BytesHasher::new(::frozen_collections::foldhash::FixedState::with_seed(#seed))))
+                    }
                 }
             }
         };
@@ -1145,5 +1212,133 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(ok.contains("pub static PUB_SET"), "{ok}");
+    }
+
+    #[test]
+    fn test_custom_scalars_only_use_magic_hashing_when_target_independent() {
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        struct Offset(isize);
+        impl Scalar for Offset {
+            fn index(&self) -> usize {
+                self.0.index()
+            }
+        }
+
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        struct Flag(u32);
+        impl Scalar for Flag {
+            const TARGET_DEPENDENT_INDEX: bool = false;
+
+            fn index(&self) -> usize {
+                self.0.index()
+            }
+        }
+
+        fn emit<K: Scalar>(make: impl Fn(u32) -> K) -> String {
+            let entries = (0..16).map(|i| CollectionEntry::set_entry(make(i), parse_quote!(KEY))).collect();
+            CollectionEmitter::new(&parse_quote!(Key))
+                .emit_scalar_collection(entries)
+                .unwrap()
+                .to_string()
+        }
+
+        let offsets = emit(|i| Offset(1 << i));
+        assert!(offsets.contains(":: ScalarHasher"), "{offsets}");
+        assert!(!offsets.contains("InlineScalarMagicHasher"), "{offsets}");
+
+        let flags = emit(|i| Flag(1 << i));
+        assert!(flags.contains("InlineScalarMagicHasher"), "{flags}");
+    }
+
+    #[test]
+    fn test_emit_scalar_magic_and_byte_positions_exact_hashes() {
+        struct ExpectedMagicHasher {
+            mul: u64,
+            shift: u32,
+        }
+        impl Hasher<usize> for ExpectedMagicHasher {
+            fn hash_one(&self, value: &usize) -> u64 {
+                (*value as u64).wrapping_mul(self.mul) >> self.shift
+            }
+        }
+        struct StrRefAdapter(crate::hashers::InlineBytePositionsHasher<1, 3, 5, 7, 4, 0x9E37_79B9_7F4A_7C15>);
+        impl Hasher<String> for StrRefAdapter {
+            fn hash_one(&self, value: &String) -> u64 {
+                self.0.hash_one(value.as_str())
+            }
+        }
+
+        // 16 powers of two trigger General + InlineScalarMagicHasher; verify exact emitted hash table layout.
+        let scalar_entries: Vec<CollectionEntry<usize>> = (0..16)
+            .map(|i| {
+                let k = 1usize << i;
+                let k_lit = Literal::usize_unsuffixed(k);
+                let v_lit = Literal::i32_unsuffixed(i);
+                CollectionEntry::map_entry(k, parse_quote!(#k_lit), parse_quote!(#v_lit))
+            })
+            .collect();
+        let scalar_emitter = CollectionEmitter::new(&parse_quote! { usize }).value_type(&parse_quote! { i32 });
+        let actual_scalar = scalar_emitter.emit_scalar_collection(scalar_entries.clone()).unwrap().to_string();
+
+        let sorted_scalar = SortedAndDeduppedVec::new(scalar_entries, |x, y| x.key.cmp(&y.key));
+        let key_indices: Vec<usize> = sorted_scalar.iter().map(|e| e.key.index()).collect();
+        let (mul, shift) = find_scalar_magic(&key_indices).expect("powers of two should find a magic multiplier");
+        let mul_lit = Generator::inject_underscores(mul.to_token_stream());
+        let shift_lit = Generator::inject_underscores(shift.to_token_stream());
+        let expected_scalar = scalar_emitter
+            .preflight(sorted_scalar.len())
+            .unwrap()
+            .gen_inline_hash(
+                sorted_scalar.into(),
+                &ExpectedMagicHasher { mul, shift },
+                &quote! { ::frozen_collections::hashers::InlineScalarMagicHasher::<#mul_lit, #shift_lit> },
+                &quote! { ::frozen_collections::hashers::InlineScalarMagicHasher::<#mul_lit, #shift_lit> },
+            )
+            .ctor
+            .to_string();
+        assert_eq!(actual_scalar, expected_scalar);
+
+        // 1 short key ("a") + 16 keys differing at 4 non-contiguous offsets (1, 3, 5, 7)
+        // trigger General + InlineBytePositionsHasher with 4 distinct positions and an out-of-bounds byte lookup.
+        let mut string_entries = vec![CollectionEntry::map_entry("a".to_string(), parse_quote!("a"), parse_quote!(0))];
+        for mask in 0..16u8 {
+            let b0 = char::from(b'0' + (mask & 1));
+            let b1 = char::from(b'0' + ((mask >> 1) & 1));
+            let b2 = char::from(b'0' + ((mask >> 2) & 1));
+            let b3 = char::from(b'0' + ((mask >> 3) & 1));
+            let key = format!("x{b0}y{b1}z{b2}w{b3}");
+            let v_lit = Literal::i32_unsuffixed(i32::from(mask) + 1);
+            string_entries.push(CollectionEntry::map_entry(key.clone(), parse_quote!(#key), parse_quote!(#v_lit)));
+        }
+        let str_emitter = CollectionEmitter::new(&parse_quote! { &'static str })
+            .value_type(&parse_quote! { i32 })
+            .const_keys(true);
+        let actual_str = str_emitter.emit_string_collection(string_entries.clone()).unwrap().to_string();
+
+        let dedup_str = DeduppedVec::using_cmp(string_entries, |x, y| x.key.cmp(&y.key));
+        let key_bytes: Vec<&[u8]> = dedup_str.iter().map(|x| x.key.as_bytes()).collect();
+        let (positions, count, bp_mul) = find_byte_positions(&key_bytes).expect("scattered keys should find 4 byte positions");
+        assert_eq!(positions, [1, 3, 5, 7]);
+        assert_eq!(count, 4);
+
+        let expected_hasher = crate::hashers::InlineBytePositionsHasher::<1, 3, 5, 7, 4, 0x9E37_79B9_7F4A_7C15>;
+        let p0 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[0]).to_token_stream());
+        let p1 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[1]).to_token_stream());
+        let p2 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[2]).to_token_stream());
+        let p3 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[3]).to_token_stream());
+        let count_lit = Generator::inject_underscores(Literal::usize_unsuffixed(count).to_token_stream());
+        let bp_mul_lit = Generator::inject_underscores(bp_mul.to_token_stream());
+        let expected_str = str_emitter
+            .preflight(dedup_str.len())
+            .unwrap()
+            .gen_inline_hash(
+                dedup_str,
+                &StrRefAdapter(expected_hasher),
+                &quote!(::frozen_collections::hashers::InlineBytePositionsHasher::<#p0, #p1, #p2, #p3, #count_lit, #bp_mul_lit>),
+                &quote!(::frozen_collections::hashers::InlineBytePositionsHasher::<#p0, #p1, #p2, #p3, #count_lit, #bp_mul_lit>),
+            )
+            .ctor
+            .to_string();
+        assert_eq!(actual_str, expected_str);
     }
 }

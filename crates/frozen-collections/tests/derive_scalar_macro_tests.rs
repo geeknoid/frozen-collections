@@ -25,4 +25,7 @@ fn test_derive_scalar() {
     assert_eq!(Color::index(&Color::Red), 0);
     assert_eq!(Color::index(&Color::Green), 1);
     assert_eq!(Color::index(&Color::Blue), 2);
+
+    // Indices come from declaration order, so they're the same on all targets.
+    const { assert!(!Color::TARGET_DEPENDENT_INDEX) };
 }

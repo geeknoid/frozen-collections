@@ -302,7 +302,7 @@ mod tests {
         check_impl(":: InlineScanSet", quote!({ "1", "2", "3", }));
         check_impl(":: InlineHashSet", quote!({ "1", "2", "3", "4" }));
 
-        check_impl(":: BridgeHasher", quote!({ "1", "2", "3", "4", "5", "6", "7" }));
+        check_impl(":: BytesHasher", quote!({ "1", "2", "3", "4", "5", "6", "7" }));
 
         check_impl(
             ":: LengthHasher",
@@ -429,6 +429,16 @@ mod tests {
 
         check_impl(":: FzStringSet", quote!({ x, "2", "3", }));
         check_impl(":: FzStringSet", quote!({ x, "2", "3", "4" }));
+    }
+
+    #[test]
+    fn test_non_literal_scalar_set_is_built_directly() {
+        let r = fz_scalar_set_macro(quote!({ x, 2, 3 })).unwrap().to_string();
+        assert!(
+            r.contains("FzScalarSet :: < _ > :: new (:: frozen_collections :: __vec ! [x , 2 , 3 ,])"),
+            "{r}"
+        );
+        assert!(!r.contains("FzScalarMap"), "{r}");
     }
 
     #[test]

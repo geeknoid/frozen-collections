@@ -387,3 +387,69 @@ fn unsuffixed_negative_literals_use_declared_type() {
     assert!(QUAL_S.contains(&-2));
     assert!(!QUAL_S.contains(&1));
 }
+
+#[test]
+fn magic_multiplier_perfect_hash_scalar_collections() {
+    // 16 powers of two: raw ScalarHasher collides heavily on low bits (12 collisions in 16 slots),
+    // whereas InlineScalarMagicHasher produces a collision-free InlineHashMapNoCollisions / Set.
+    let expanded_map = fz_scalar_map_macro(quote!({
+        1: 0, 2: 1, 4: 2, 8: 3, 16: 4, 32: 5, 64: 6, 128: 7,
+        256: 8, 512: 9, 1024: 10, 2048: 11, 4096: 12, 8192: 13, 16384: 14, 32768: 15,
+    }))
+    .unwrap()
+    .to_string();
+    assert!(
+        expanded_map.contains("InlineScalarMagicHasher") && expanded_map.contains("InlineHashMapNoCollisions"),
+        "expected collision-free magic hash map, got: {expanded_map}"
+    );
+
+    let pow2_map = fz_scalar_map!({
+        1_u32: 0, 2_u32: 1, 4_u32: 2, 8_u32: 3, 16_u32: 4, 32_u32: 5, 64_u32: 6, 128_u32: 7,
+        256_u32: 8, 512_u32: 9, 1024_u32: 10, 2048_u32: 11, 4096_u32: 12, 8192_u32: 13, 16384_u32: 14, 32768_u32: 15,
+    });
+    for i in 0..16u32 {
+        assert_eq!(pow2_map.get(&(1u32 << i)), Some(&i.cast_signed()));
+        assert_eq!(pow2_map.get(&((1u32 << i) + 5)), None);
+    }
+
+    // `isize` indices depend on the target's pointer width, so a table generated on a host with a different
+    // pointer width would be laid out for the wrong hashes. These must stay on ScalarHasher.
+    let expanded_isize = fz_scalar_set_macro(quote!({
+        1_isize, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768,
+    }))
+    .unwrap()
+    .to_string();
+    assert!(
+        expanded_isize.contains(":: ScalarHasher") && !expanded_isize.contains("InlineScalarMagicHasher"),
+        "expected target-independent hashing for isize keys, got: {expanded_isize}"
+    );
+
+    let isize_set = fz_scalar_set!({
+        1_isize, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768,
+    });
+    for i in 0..16 {
+        assert!(isize_set.contains(&(1_isize << i)));
+        assert!(!isize_set.contains(&-(1_isize << i)));
+    }
+
+    // 16 multiples of 64 (aligned sparse keys): every key has low 6 bits == 0.
+    let expanded_set = fz_scalar_set_macro(quote!({
+        0, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960,
+    }))
+    .unwrap()
+    .to_string();
+    assert!(
+        expanded_set.contains("InlineScalarMagicHasher") && expanded_set.contains("InlineHashSetNoCollisions"),
+        "expected collision-free magic hash set, got: {expanded_set}"
+    );
+
+    let aligned_set = fz_scalar_set!({
+        0_i32, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960,
+    });
+    for i in 0..16i32 {
+        assert!(aligned_set.contains(&(i * 64)));
+        assert!(!aligned_set.contains(&(i * 64 + 1)));
+    }
+    assert!(!aligned_set.contains(&-64));
+    assert!(!aligned_set.contains(&1024));
+}

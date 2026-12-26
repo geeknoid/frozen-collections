@@ -2,7 +2,7 @@
 
 pub(crate) use crate::traits::collection_magnitude::cm_to_usize;
 pub use crate::traits::collection_magnitude::{CollectionMagnitude, LargeCollection, MediumCollection, SmallCollection};
-pub use crate::traits::hasher::Hasher;
+pub use crate::traits::hasher::{Hasher, StrBytesHasher};
 pub use crate::traits::len::Len;
 pub use crate::traits::map::Map;
 pub use crate::traits::map_extras::MapExtras;

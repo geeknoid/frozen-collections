@@ -4,6 +4,14 @@ use core::num::{NonZeroI8, NonZeroI16, NonZeroI32, NonZeroIsize, NonZeroU8, NonZ
 
 /// A scalar value with an index in its sequence of possible values.
 pub trait Scalar: Ord + Clone + Copy {
+    /// Whether [`index`](Self::index) may return different results for the same value depending on the target's pointer width.
+    ///
+    /// Code generated on a host for a different target can't rely on the full index of such types. This is conservatively
+    /// `true` by default since custom implementations may delegate to types like `isize`. Setting it to `false` when the index
+    /// is the same on all targets enables better hashing strategies.
+    #[doc(hidden)]
+    const TARGET_DEPENDENT_INDEX: bool = true;
+
     /// Returns a value's index into its containing sequence.
     fn index(&self) -> usize;
 }
@@ -12,6 +20,8 @@ macro_rules! impl_unsigned_scalar {
     ($($t:ty),*) => {
         $(
             impl Scalar for $t {
+                const TARGET_DEPENDENT_INDEX: bool = false;
+
                 #[inline]
                 #[allow(clippy::allow_attributes, clippy::cast_possible_truncation, trivial_numeric_casts, reason = "macro instantiations vary")]
                 fn index(&self) -> usize {
@@ -23,9 +33,11 @@ macro_rules! impl_unsigned_scalar {
 }
 
 macro_rules! impl_signed_scalar {
-    ($($t:ty: $unsigned_ty:ty: $mask:expr),*) => {
+    ($($t:ty: $unsigned_ty:ty: $mask:expr, $target_dependent:expr);*) => {
         $(
             impl Scalar for $t {
+                const TARGET_DEPENDENT_INDEX: bool = $target_dependent;
+
                 #[inline]
                 #[allow(clippy::allow_attributes, clippy::cast_sign_loss, clippy::cast_possible_truncation, trivial_numeric_casts, reason = "macro instantiations vary")]
                 fn index(&self) -> usize {
@@ -40,6 +52,8 @@ macro_rules! impl_unsigned_nz_scalar {
     ($($t:ty),*) => {
         $(
             impl Scalar for $t {
+                const TARGET_DEPENDENT_INDEX: bool = false;
+
                 #[inline]
                 #[allow(clippy::allow_attributes, clippy::cast_possible_truncation, trivial_numeric_casts, reason = "macro instantiations vary")]
                 fn index(&self) -> usize {
@@ -51,9 +65,11 @@ macro_rules! impl_unsigned_nz_scalar {
 }
 
 macro_rules! impl_signed_nz_scalar {
-    ($($t:ty: $unsigned_ty:ty: $mask:expr),*) => {
+    ($($t:ty: $unsigned_ty:ty: $mask:expr, $target_dependent:expr);*) => {
         $(
             impl Scalar for $t {
+                const TARGET_DEPENDENT_INDEX: bool = $target_dependent;
+
                 #[inline]
                 #[allow(clippy::allow_attributes, clippy::cast_sign_loss, clippy::cast_possible_truncation, trivial_numeric_casts, reason = "macro instantiations vary")]
                 fn index(&self) -> usize {
@@ -67,24 +83,33 @@ macro_rules! impl_signed_nz_scalar {
 #[cfg(target_pointer_width = "64")]
 impl_unsigned_scalar!(u8, u16, u32, u64, usize);
 #[cfg(target_pointer_width = "64")]
-impl_signed_scalar!(i8:u8:0x80, i16:u16:0x8000, i32:u32:0x8000_0000, i64:u64:0x8000_0000_0000_0000, isize:usize:0x8000_0000_0000_0000);
+impl_signed_scalar!(i8:u8:0x80, false; i16:u16:0x8000, false; i32:u32:0x8000_0000, false; i64:u64:0x8000_0000_0000_0000, false; isize:usize:0x8000_0000_0000_0000, true);
 #[cfg(target_pointer_width = "64")]
 impl_unsigned_nz_scalar!(NonZeroU8, NonZeroU16, NonZeroU32, core::num::NonZeroU64, NonZeroUsize);
 #[cfg(target_pointer_width = "64")]
-impl_signed_nz_scalar!(NonZeroI8:u8:0x80, NonZeroI16:u16:0x8000, NonZeroI32:u32:0x8000_0000, core::num::NonZeroI64:u64:0x8000_0000_0000_0000, NonZeroIsize:usize:0x8000_0000_0000_0000);
+impl_signed_nz_scalar!(NonZeroI8:u8:0x80, false; NonZeroI16:u16:0x8000, false; NonZeroI32:u32:0x8000_0000, false; core::num::NonZeroI64:u64:0x8000_0000_0000_0000, false; NonZeroIsize:usize:0x8000_0000_0000_0000, true);
 
 #[cfg(target_pointer_width = "32")]
 impl_unsigned_scalar!(u8, u16, u32, usize);
 #[cfg(target_pointer_width = "32")]
-impl_signed_scalar!(i8:u8:0x80, i16:u16:0x8000, i32:u32:0x8000_0000, isize:usize:0x8000_0000);
+impl_signed_scalar!(i8:u8:0x80, false; i16:u16:0x8000, false; i32:u32:0x8000_0000, false; isize:usize:0x8000_0000, true);
 #[cfg(target_pointer_width = "32")]
 impl_unsigned_nz_scalar!(NonZeroU8, NonZeroU16, NonZeroU32, NonZeroUsize);
 #[cfg(target_pointer_width = "32")]
-impl_signed_nz_scalar!(NonZeroI8:u8:0x80, NonZeroI16:u16:0x8000, NonZeroI32:u32:0x8000_0000, NonZeroIsize:usize:0x8000_0000);
+impl_signed_nz_scalar!(NonZeroI8:u8:0x80, false; NonZeroI16:u16:0x8000, false; NonZeroI32:u32:0x8000_0000, false; NonZeroIsize:usize:0x8000_0000, true);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_pointer_sized_signed_types_have_target_dependent_index() {
+        const {
+            assert!(isize::TARGET_DEPENDENT_INDEX && NonZeroIsize::TARGET_DEPENDENT_INDEX);
+            assert!(!usize::TARGET_DEPENDENT_INDEX && !NonZeroUsize::TARGET_DEPENDENT_INDEX);
+            assert!(!i32::TARGET_DEPENDENT_INDEX && !NonZeroI32::TARGET_DEPENDENT_INDEX);
+        }
+    }
 
     #[test]
     fn test_unsigned_scalar() {

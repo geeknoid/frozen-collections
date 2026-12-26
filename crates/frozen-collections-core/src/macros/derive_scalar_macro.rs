@@ -52,6 +52,8 @@ pub fn derive_scalar_macro(args: TokenStream) -> syn::Result<TokenStream> {
     Ok(quote! {
         #[automatically_derived]
         impl #impl_generics ::frozen_collections::Scalar for #name #ty_generics #where_clause {
+            const TARGET_DEPENDENT_INDEX: bool = false;
+
             fn index(&self) -> usize {
                 match self {
                     #(#matches),*
