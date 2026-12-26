@@ -77,7 +77,6 @@ impl<T> FzScalarSet<T> {
     #[inline]
     pub fn get<Q>(&self, value: &Q) -> Option<&T>
     where
-        T: Scalar,
         Q: Scalar + Comparable<T>,
     {
         match &self.set_impl {
@@ -181,7 +180,6 @@ impl<T> Set<T, T> for FzScalarSet<T> where T: Scalar {}
 
 impl<T, Q> SetExtras<T, Q> for FzScalarSet<T>
 where
-    T: Scalar,
     Q: Scalar + Comparable<T>,
 {
     set_extras_trait_funcs!();
@@ -332,6 +330,15 @@ mod tests {
         let hashed = FzScalarSet::new(vec![1_i32, 1000, 100_000]);
         assert_eq!(hashed.get(&1000), Some(&1000));
         assert_eq!(hashed.get(&42), None);
+    }
+
+    #[test]
+    fn get_only_requires_the_query_to_be_scalar() {
+        fn lookup<'a, T, Q: Scalar + Comparable<T>>(set: &'a FzScalarSet<T>, value: &Q) -> [Option<&'a T>; 2] {
+            [set.get(value), SetExtras::get(set, value)]
+        }
+
+        assert_eq!(lookup(&FzScalarSet::new(vec![1, 3, 5]), &3), [Some(&3); 2]);
     }
 
     #[cfg(feature = "serde")]

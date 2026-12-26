@@ -70,7 +70,6 @@ impl<T, const SZ: usize, const WORDS: usize> InlineSparseScalarLookupSet<T, SZ, 
     #[must_use]
     pub fn get<Q>(&self, value: &Q) -> Option<&T>
     where
-        T: Scalar,
         Q: Comparable<T> + Scalar,
     {
         // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "Fast-path bitset check before binary search; missing keys still return None from binary_search_by.")]
@@ -129,16 +128,10 @@ impl<T, const SZ: usize, const WORDS: usize> InlineSparseScalarLookupSet<T, SZ, 
     }
 }
 
-impl<T, Q, const SZ: usize, const WORDS: usize> Set<T, Q> for InlineSparseScalarLookupSet<T, SZ, WORDS>
-where
-    T: Scalar,
-    Q: Comparable<T> + Scalar,
-{
-}
+impl<T, Q, const SZ: usize, const WORDS: usize> Set<T, Q> for InlineSparseScalarLookupSet<T, SZ, WORDS> where Q: Comparable<T> + Scalar {}
 
 impl<T, Q, const SZ: usize, const WORDS: usize> SetExtras<T, Q> for InlineSparseScalarLookupSet<T, SZ, WORDS>
 where
-    T: Scalar,
     Q: Scalar + Comparable<T>,
 {
     set_extras_trait_funcs!();

@@ -54,7 +54,6 @@ impl<T> SparseScalarLookupSet<T> {
     #[must_use]
     pub(crate) fn get<Q>(&self, value: &Q) -> Option<&T>
     where
-        T: Scalar,
         Q: Scalar + Comparable<T>,
     {
         // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "Fast-path bitset check before binary search; missing keys still return None from binary_search_by.")]
