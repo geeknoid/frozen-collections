@@ -432,6 +432,16 @@ mod tests {
     }
 
     #[test]
+    fn test_non_literal_scalar_set_is_built_directly() {
+        let r = fz_scalar_set_macro(quote!({ x, 2, 3 })).unwrap().to_string();
+        assert!(
+            r.contains("FzScalarSet :: < _ > :: new (:: frozen_collections :: __vec ! [x , 2 , 3 ,])"),
+            "{r}"
+        );
+        assert!(!r.contains("FzScalarMap"), "{r}");
+    }
+
+    #[test]
     fn test_scalar_suffixes() {
         let r = fz_scalar_set_macro(quote!({ 1i8, 2, 3, 4, 5, 6 })).unwrap().to_string();
         assert!(r.contains("1i8"));

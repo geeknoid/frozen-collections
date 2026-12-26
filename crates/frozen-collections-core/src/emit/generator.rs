@@ -60,6 +60,15 @@ impl Generator {
 
     #[cfg(feature = "macros")]
     pub(super) fn gen_fz_scalar<K>(self, entries: Vec<CollectionEntry<K>>) -> Output {
+        if self.gen_set {
+            // Unlike other sets, FzScalarSet isn't a wrapper around a map, so going through a map would build everything twice.
+            let key_type = &self.key_type;
+            let keys = entries.iter().map(|x| &x.key_expr);
+            let type_sig = quote!(::frozen_collections::FzScalarSet::<#key_type>);
+            let ctor = quote!(#type_sig::new(::frozen_collections::__vec![#(#keys,)*]));
+            return Output { ctor, type_sig };
+        }
+
         self.gen_fz_collection(
             entries,
             quote!(::frozen_collections::FzScalarMap),
