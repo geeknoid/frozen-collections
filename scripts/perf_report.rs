@@ -563,7 +563,7 @@ fn render(artifact: &Artifact) -> Result<String, String> {
     writeln!(out, "- **Command:** `{}`", ev.command).unwrap();
     writeln!(
         out,
-        "- **Host:** `{}` ({}, {} logical CPUs, {}, {})",
+        "- **Host:** `{}` ({}, {} logical CPUs, `{}`, `{}`)",
         ev.host.hostname,
         ev.host.cpu_model,
         ev.host

@@ -252,6 +252,38 @@ impl Generator {
         let min_key = &entries[0].key.index();
         let max_key = &entries[entries.len() - 1].key.index();
 
+        let key_type = &self.key_type;
+        let len = &self.len;
+
+        if self.gen_set {
+            let num_words = (max_key - min_key) / 64 + 1;
+            let mut bits = vec![0u64; num_words];
+            for entry in entries.iter() {
+                let offset = entry.key.index() - min_key;
+                bits[offset >> 6] |= 1u64 << (offset & 63);
+            }
+
+            let entries = entries.into_vec();
+            let bits = bits.iter().map(|&w| Literal::u64_unsuffixed(w));
+            let num_words = Literal::usize_unsuffixed(num_words);
+
+            let ty = quote!(::frozen_collections::inline_sets::InlineSparseScalarLookupSet);
+            let generics = quote!(<#key_type, #len, #num_words>);
+            let type_sig = quote!(#ty::#generics);
+            let ctor = quote!(#type_sig::new_raw([
+                #(
+                    #entries,
+                )*
+            ],
+            [
+                #(
+                    #bits,
+                )*
+            ], #min_key, #max_key));
+
+            return Output { ctor, type_sig };
+        }
+
         let count = max_key - min_key + 1;
         let mut lookup = vec![0; count];
 
@@ -263,17 +295,15 @@ impl Generator {
 
         let entries = entries.into_vec();
 
-        let key_type = &self.key_type;
         let value_type = &self.value_type;
-        let len = &self.len;
         let magnitude = Self::collection_magnitude(entries.len());
         let lookup = lookup.iter().map(|x| Literal::usize_unsuffixed(*x));
         let num_slots = Literal::usize_unsuffixed(lookup.len());
 
-        let mut ty = quote!(::frozen_collections::inline_maps::InlineSparseScalarLookupMap);
-        let mut generics = quote!(<#key_type, #value_type, #len, #num_slots, #magnitude>);
-        let mut type_sig = quote!(#ty::#generics);
-        let mut ctor = quote!(#type_sig::new_raw([
+        let ty = quote!(::frozen_collections::inline_maps::InlineSparseScalarLookupMap);
+        let generics = quote!(<#key_type, #value_type, #len, #num_slots, #magnitude>);
+        let type_sig = quote!(#ty::#generics);
+        let ctor = quote!(#type_sig::new_raw([
             #(
                 #entries,
             )*
@@ -283,13 +313,6 @@ impl Generator {
                 #lookup,
             )*
         ], #min_key, #max_key));
-
-        if self.gen_set {
-            ty = quote!(::frozen_collections::inline_sets::InlineSparseScalarLookupSet);
-            generics = quote!(<#key_type, #len, #num_slots, #magnitude>);
-            type_sig = quote!(#ty::#generics);
-            ctor = quote!(#type_sig::new(#ctor));
-        }
 
         Output { ctor, type_sig }
     }
@@ -636,8 +659,62 @@ mod tests {
         let sparse_set = Generator::new(&parse_quote! { usize }, None, 2).gen_inline_sparse_scalar_lookup(sparse_set_entries);
         assert_eq!(
             sparse_set.type_sig.to_string(),
-            ":: frozen_collections :: inline_sets :: InlineSparseScalarLookupSet :: < usize , 2 , 3 , :: frozen_collections :: SmallCollection >"
+            ":: frozen_collections :: inline_sets :: InlineSparseScalarLookupSet :: < usize , 2 , 1 >"
         );
+        assert!(sparse_set.ctor.to_string().contains("[5 ,]"), "{}", sparse_set.ctor);
+
+        // Sparse scalar set at exact 1-word boundary (span 63 -> 1 word)
+        let sparse_set_63_entries = SortedAndDeduppedVec::new(
+            vec![
+                CollectionEntry::set_entry(100_usize, parse_quote! { 100 }),
+                CollectionEntry::set_entry(101_usize, parse_quote! { 101 }),
+                CollectionEntry::set_entry(102_usize, parse_quote! { 102 }),
+                CollectionEntry::set_entry(163_usize, parse_quote! { 163 }),
+            ],
+            |a, b| a.key.cmp(&b.key),
+        );
+        let sparse_set_63 = Generator::new(&parse_quote! { usize }, None, 4).gen_inline_sparse_scalar_lookup(sparse_set_63_entries);
+        assert_eq!(
+            sparse_set_63.type_sig.to_string(),
+            ":: frozen_collections :: inline_sets :: InlineSparseScalarLookupSet :: < usize , 4 , 1 >"
+        );
+        assert!(
+            sparse_set_63.ctor.to_string().contains("[9223372036854775815 ,]"),
+            "{}",
+            sparse_set_63.ctor
+        );
+
+        // Sparse scalar set at exact 2-word boundary (span 64 -> 2 words)
+        let sparse_set_64_entries = SortedAndDeduppedVec::new(
+            vec![
+                CollectionEntry::set_entry(100_usize, parse_quote! { 100 }),
+                CollectionEntry::set_entry(164_usize, parse_quote! { 164 }),
+            ],
+            |a, b| a.key.cmp(&b.key),
+        );
+        let sparse_set_64 = Generator::new(&parse_quote! { usize }, None, 2).gen_inline_sparse_scalar_lookup(sparse_set_64_entries);
+        assert_eq!(
+            sparse_set_64.type_sig.to_string(),
+            ":: frozen_collections :: inline_sets :: InlineSparseScalarLookupSet :: < usize , 2 , 2 >"
+        );
+        assert!(sparse_set_64.ctor.to_string().contains("[1 , 1 ,]"), "{}", sparse_set_64.ctor);
+
+        // Multi-word sparse scalar set with non-zero bit offsets in both words
+        let sparse_set_multi_entries = SortedAndDeduppedVec::new(
+            vec![
+                CollectionEntry::set_entry(100_usize, parse_quote! { 100 }),
+                CollectionEntry::set_entry(102_usize, parse_quote! { 102 }),
+                CollectionEntry::set_entry(165_usize, parse_quote! { 165 }),
+                CollectionEntry::set_entry(166_usize, parse_quote! { 166 }),
+            ],
+            |a, b| a.key.cmp(&b.key),
+        );
+        let sparse_set_multi = Generator::new(&parse_quote! { usize }, None, 4).gen_inline_sparse_scalar_lookup(sparse_set_multi_entries);
+        assert_eq!(
+            sparse_set_multi.type_sig.to_string(),
+            ":: frozen_collections :: inline_sets :: InlineSparseScalarLookupSet :: < usize , 4 , 2 >"
+        );
+        assert!(sparse_set_multi.ctor.to_string().contains("[5 , 6 ,]"), "{}", sparse_set_multi.ctor);
     }
 
     #[test]

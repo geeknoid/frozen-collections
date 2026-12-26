@@ -1,13 +1,17 @@
 //! Implementation of fz scalar set.
 
+use crate::analyzers::{ScalarKeyAnalysisResult, analyze_scalar_keys};
 use crate::fz_maps::FzScalarMap;
+use crate::hashers::ScalarHasher;
 use crate::maps::decl_macros::len_trait_funcs;
+use crate::maps::{DenseScalarLookupMap, HashMap};
 use crate::sets::decl_macros::{
     bitand_trait_funcs, bitor_trait_funcs, bitxor_trait_funcs, debug_trait_funcs, into_iterator_ref_trait_funcs, into_iterator_trait_funcs,
     partial_eq_trait_funcs, set_extras_trait_funcs, set_iteration_trait_funcs, set_query_trait_funcs, sub_trait_funcs,
 };
-use crate::sets::{IntoIter, Iter};
-use crate::traits::{Len, Scalar, Set, SetExtras, SetIteration, SetOps, SetQuery};
+use crate::sets::{IntoIter, Iter, SparseScalarLookupSet};
+use crate::traits::{LargeCollection, Len, Scalar, Set, SetExtras, SetIteration, SetOps, SetQuery};
+use crate::utils::SortedAndDeduppedVec;
 use core::fmt::Debug;
 use core::hash::Hash;
 use core::ops::{BitAnd, BitOr, BitXor, Sub};
@@ -26,6 +30,13 @@ use {
     serde::{Deserialize, Deserializer, Serialize, Serializer},
 };
 
+#[derive(Clone)]
+enum SetTypes<T> {
+    Hash(HashMap<T, (), LargeCollection, ScalarHasher>),
+    Dense(DenseScalarLookupMap<T, ()>),
+    Sparse(SparseScalarLookupSet<T>),
+}
+
 /// A set optimized for fast read access with integer or enum values.
 ///
 #[doc = include_str!("../doc_snippets/about.md")]
@@ -36,19 +47,29 @@ use {
 /// this type as they generally perform better.
 #[derive(Clone)]
 pub struct FzScalarSet<T> {
-    map: FzScalarMap<T, ()>,
+    set_impl: SetTypes<T>,
 }
 
 impl<T> FzScalarSet<T> {
     /// Creates a new frozen set.
     #[doc = include_str!("../doc_snippets/duplicate_values.md")]
     #[must_use]
+    #[expect(clippy::missing_panics_doc, reason = "LargeCollection can hold any Vec length")]
     pub fn new(entries: Vec<T>) -> Self
     where
         T: Scalar,
     {
+        let entries = SortedAndDeduppedVec::new(entries.into_iter().map(|x| (x, ())).collect(), |x, y| x.0.cmp(&y.0));
+        let analysis = analyze_scalar_keys(entries.iter().map(|x| x.0));
+
         Self {
-            map: FzScalarMap::new(entries.into_iter().map(|x| (x, ())).collect()),
+            set_impl: match analysis {
+                ScalarKeyAnalysisResult::DenseRange => SetTypes::Dense(DenseScalarLookupMap::from_sorted_and_dedupped(entries)),
+                ScalarKeyAnalysisResult::SparseRange => SetTypes::Sparse(SparseScalarLookupSet::from_sorted_and_dedupped(entries)),
+                ScalarKeyAnalysisResult::General => {
+                    SetTypes::Hash(HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map"))
+                }
+            },
         }
     }
 
@@ -56,9 +77,14 @@ impl<T> FzScalarSet<T> {
     #[inline]
     pub fn get<Q>(&self, value: &Q) -> Option<&T>
     where
+        T: Scalar,
         Q: Scalar + Comparable<T>,
     {
-        Some(self.map.get_key_value(value)?.0)
+        match &self.set_impl {
+            SetTypes::Hash(m) => Some(m.get_key_value(value)?.0),
+            SetTypes::Dense(m) => Some(m.get_key_value(value)?.0),
+            SetTypes::Sparse(s) => s.get(value),
+        }
     }
 
     #[doc = include_str!("../doc_snippets/contains.md")]
@@ -68,38 +94,58 @@ impl<T> FzScalarSet<T> {
     where
         Q: Scalar + Comparable<T>,
     {
-        self.map.contains_key(value)
+        match &self.set_impl {
+            SetTypes::Hash(m) => m.contains_key(value),
+            SetTypes::Dense(m) => m.contains_key(value),
+            SetTypes::Sparse(s) => s.contains(value),
+        }
     }
 
     #[doc = include_str!("../doc_snippets/len.md")]
     #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
-        self.map.len()
+        match &self.set_impl {
+            SetTypes::Hash(m) => m.len(),
+            SetTypes::Dense(m) => m.len(),
+            SetTypes::Sparse(s) => s.len(),
+        }
     }
 
     #[doc = include_str!("../doc_snippets/is_empty.md")]
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
+        match &self.set_impl {
+            SetTypes::Hash(m) => m.is_empty(),
+            SetTypes::Dense(m) => m.is_empty(),
+            SetTypes::Sparse(s) => s.is_empty(),
+        }
     }
 
     #[doc = include_str!("../doc_snippets/iter.md")]
     #[must_use]
     pub fn iter(&self) -> Iter<'_, T> {
-        Iter::new(self.map.iter())
+        match &self.set_impl {
+            SetTypes::Hash(m) => Iter::new(m.iter()),
+            SetTypes::Dense(m) => Iter::new(m.iter()),
+            SetTypes::Sparse(s) => s.iter(),
+        }
     }
 
     fn into_iter(self) -> IntoIter<T> {
-        IntoIter::new(self.map.into_iter())
+        match self.set_impl {
+            SetTypes::Hash(m) => IntoIter::new(m.into_iter()),
+            SetTypes::Dense(m) => IntoIter::new(m.into_iter()),
+            SetTypes::Sparse(s) => s.into_iter(),
+        }
     }
 }
 
 impl<T> Default for FzScalarSet<T> {
     fn default() -> Self {
         Self {
-            map: FzScalarMap::default(),
+            set_impl: SetTypes::Hash(HashMap::default()),
         }
     }
 }
@@ -109,7 +155,7 @@ where
     T: Scalar,
 {
     fn from(map: FzScalarMap<T, ()>) -> Self {
-        Self { map }
+        Self::new(map.into_keys().collect())
     }
 }
 
@@ -118,7 +164,7 @@ where
     T: Scalar,
 {
     fn from(entries: [T; N]) -> Self {
-        Self::from(FzScalarMap::from_iter(entries.into_iter().map(|x| (x, ()))))
+        Self::new(Vec::from(entries))
     }
 }
 
@@ -127,7 +173,7 @@ where
     T: Scalar,
 {
     fn from_iter<IT: IntoIterator<Item = T>>(iter: IT) -> Self {
-        Self::from(FzScalarMap::from_iter(iter.into_iter().map(|x| (x, ()))))
+        Self::new(iter.into_iter().collect())
     }
 }
 
@@ -135,6 +181,7 @@ impl<T> Set<T, T> for FzScalarSet<T> where T: Scalar {}
 
 impl<T, Q> SetExtras<T, Q> for FzScalarSet<T>
 where
+    T: Scalar,
     Q: Scalar + Comparable<T>,
 {
     set_extras_trait_funcs!();
@@ -277,6 +324,14 @@ mod tests {
         let set = FzScalarSet::new(vec![1_i32, 2, 3]);
         assert_eq!(set.get(&2), Some(&2));
         assert_eq!(set.get(&99), None);
+
+        let sparse = FzScalarSet::new(vec![1_i32, 3, 5, 7, 10]);
+        assert_eq!(sparse.get(&5), Some(&5));
+        assert_eq!(sparse.get(&4), None);
+
+        let hashed = FzScalarSet::new(vec![1_i32, 1000, 100_000]);
+        assert_eq!(hashed.get(&1000), Some(&1000));
+        assert_eq!(hashed.get(&42), None);
     }
 
     #[cfg(feature = "serde")]

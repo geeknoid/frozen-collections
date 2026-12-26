@@ -3,7 +3,7 @@
 use crate::DefaultBuildHasher;
 use crate::traits::Hasher;
 use crate::utils::cold;
-use core::hash::{BuildHasher, Hash};
+use core::hash::BuildHasher;
 use core::ops::Range;
 
 /// Hashes a portion of a right-aligned slice.
@@ -23,13 +23,12 @@ impl<BH> RightRangeHasher<BH> {
     }
 }
 
-impl<T, BH> Hasher<[T]> for RightRangeHasher<BH>
+impl<BH> Hasher<[u8]> for RightRangeHasher<BH>
 where
-    T: Hash,
     BH: BuildHasher,
 {
     #[inline]
-    fn hash_one(&self, value: &[T]) -> u64 {
+    fn hash_one(&self, value: &[u8]) -> u64 {
         if value.len() < self.range.end {
             // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
             cold();
@@ -37,7 +36,7 @@ where
         }
 
         let effective_range = value.len() - self.range.end..value.len() - self.range.start;
-        self.bh.hash_one(&value[effective_range])
+        crate::hashers::hash_byte_slice(&self.bh, &value[effective_range])
     }
 }
 
@@ -47,15 +46,7 @@ where
 {
     #[inline]
     fn hash_one(&self, value: &str) -> u64 {
-        let b = value.as_bytes();
-        if b.len() < self.range.end {
-            // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
-            cold();
-            return 0;
-        }
-
-        let effective_range = value.len() - self.range.end..value.len() - self.range.start;
-        self.bh.hash_one(&b[effective_range])
+        self.hash_one(value.as_bytes())
     }
 }
 
@@ -66,16 +57,7 @@ where
 {
     #[inline]
     fn hash_one(&self, value: &AR) -> u64 {
-        let value = value.as_ref();
-        let b = value.as_bytes();
-        if b.len() < self.range.end {
-            // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
-            cold();
-            return 0;
-        }
-
-        let effective_range = value.len() - self.range.end..value.len() - self.range.start;
-        self.bh.hash_one(&b[effective_range])
+        self.hash_one(value.as_ref().as_bytes())
     }
 }
 
@@ -98,37 +80,49 @@ mod tests {
     fn test_right_range_hasher_hash_slice() {
         let hasher = RightRangeHasher::new(RandomState::default(), 1..3);
         assert_eq!(
-            hasher.hash_one(vec![1, 2, 3, 4].as_slice()),
-            hasher.bh.hash_one(vec![2, 3].as_slice())
+            hasher.hash_one(vec![1u8, 2, 3, 4].as_slice()),
+            crate::hashers::hash_byte_slice(&hasher.bh, &[2, 3])
         );
-        assert_eq!(hasher.hash_one(vec![1, 2, 3].as_slice()), hasher.bh.hash_one(vec![1, 2].as_slice()));
         assert_eq!(
-            hasher.hash_one(vec![1, 2, 3, 4, 5, 6].as_slice()),
-            hasher.bh.hash_one(vec![4, 5].as_slice())
+            hasher.hash_one(vec![1u8, 2, 3].as_slice()),
+            crate::hashers::hash_byte_slice(&hasher.bh, &[1, 2])
         );
-        assert_eq!(hasher.hash_one(vec![1, 2].as_slice()), 0);
+        assert_eq!(
+            hasher.hash_one(vec![1u8, 2, 3, 4, 5, 6].as_slice()),
+            crate::hashers::hash_byte_slice(&hasher.bh, &[4, 5])
+        );
+        assert_eq!(hasher.hash_one(vec![1u8, 2].as_slice()), 0);
     }
 
     #[test]
     fn test_right_range_hasher_hash_string() {
         let hasher = RightRangeHasher::new(RandomState::default(), 3..5);
-        assert_eq!(hasher.hash_one(&"abcdef".to_string()), hasher.bh.hash_one(b"bc"));
-        assert_eq!(hasher.hash_one(&"abcdefghijklmn".to_string()), hasher.bh.hash_one(b"jk"));
+        assert_eq!(
+            hasher.hash_one(&"abcdef".to_string()),
+            crate::hashers::hash_byte_slice(&hasher.bh, b"bc")
+        );
+        assert_eq!(
+            hasher.hash_one(&"abcdefghijklmn".to_string()),
+            crate::hashers::hash_byte_slice(&hasher.bh, b"jk")
+        );
         assert_eq!(hasher.hash_one(&"a".to_string()), 0);
     }
 
     #[test]
     fn test_right_range_hasher_hash_str_ref() {
         let hasher = RightRangeHasher::new(RandomState::default(), 1..3);
-        assert_eq!(hasher.hash_one(&"abcd"), hasher.bh.hash_one(b"bc"));
+        assert_eq!(hasher.hash_one(&"abcd"), crate::hashers::hash_byte_slice(&hasher.bh, b"bc"));
         assert_eq!(hasher.hash_one(&"a"), 0);
     }
 
     #[test]
     fn test_right_range_hasher_hash_str() {
         let hasher = RightRangeHasher::new(RandomState::default(), 1..3);
-        assert_eq!(hasher.hash_one("abcd"), hasher.bh.hash_one(b"bc"));
-        assert_eq!(hasher.hash_one("abcdefghijklmn"), hasher.bh.hash_one(b"lm"));
+        assert_eq!(hasher.hash_one("abcd"), crate::hashers::hash_byte_slice(&hasher.bh, b"bc"));
+        assert_eq!(
+            hasher.hash_one("abcdefghijklmn"),
+            crate::hashers::hash_byte_slice(&hasher.bh, b"lm")
+        );
         assert_eq!(hasher.hash_one("a"), 0);
     }
 
@@ -145,8 +139,11 @@ mod tests {
         let key = "🦀a";
         let bytes = key.as_bytes();
         let expected = &bytes[bytes.len() - 3..bytes.len() - 1];
-        assert_eq!(hasher.hash_one(key), hasher.bh.hash_one(expected));
-        assert_eq!(hasher.hash_one(&key.to_string()), hasher.bh.hash_one(expected));
+        assert_eq!(hasher.hash_one(key), crate::hashers::hash_byte_slice(&hasher.bh, expected));
+        assert_eq!(
+            hasher.hash_one(&key.to_string()),
+            crate::hashers::hash_byte_slice(&hasher.bh, expected)
+        );
         assert_eq!(hasher.hash_one("α"), 0);
     }
 }

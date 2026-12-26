@@ -2,7 +2,7 @@
 
 use crate::traits::Hasher;
 use crate::utils::cold;
-use core::hash::{BuildHasher, Hash};
+use core::hash::BuildHasher;
 use foldhash::fast::FixedState;
 
 /// Hashes a portion of a left-aligned slice.
@@ -21,20 +21,19 @@ impl<const RANGE_START: usize, const RANGE_END: usize, BH> InlineLeftRangeHasher
     }
 }
 
-impl<T, const RANGE_START: usize, const RANGE_END: usize, BH> Hasher<[T]> for InlineLeftRangeHasher<RANGE_START, RANGE_END, BH>
+impl<const RANGE_START: usize, const RANGE_END: usize, BH> Hasher<[u8]> for InlineLeftRangeHasher<RANGE_START, RANGE_END, BH>
 where
-    T: Hash,
     BH: BuildHasher,
 {
     #[inline]
-    fn hash_one(&self, value: &[T]) -> u64 {
+    fn hash_one(&self, value: &[u8]) -> u64 {
         if value.len() < RANGE_END {
             // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
             cold();
             return 0;
         }
 
-        self.bh.hash_one(&value[RANGE_START..RANGE_END])
+        crate::hashers::hash_byte_slice(&self.bh, &value[RANGE_START..RANGE_END])
     }
 }
 
@@ -44,14 +43,7 @@ where
 {
     #[inline]
     fn hash_one(&self, value: &str) -> u64 {
-        let b = value.as_bytes();
-        if b.len() < RANGE_END {
-            // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
-            cold();
-            return 0;
-        }
-
-        self.bh.hash_one(&b[RANGE_START..RANGE_END])
+        self.hash_one(value.as_bytes())
     }
 }
 
@@ -62,14 +54,7 @@ where
 {
     #[inline]
     fn hash_one(&self, value: &AR) -> u64 {
-        let b = value.as_ref().as_bytes();
-        if b.len() < RANGE_END {
-            // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
-            cold();
-            return 0;
-        }
-
-        self.bh.hash_one(&b[RANGE_START..RANGE_END])
+        self.hash_one(value.as_ref().as_bytes())
     }
 }
 
@@ -82,14 +67,14 @@ mod tests {
     fn test_left_range_hasher_hash_slice() {
         let hasher = InlineLeftRangeHasher::<0, 3>::new(FixedState::default());
         assert_eq!(
-            hasher.hash_one(vec![1, 2, 3, 4].as_slice()),
-            hasher.bh.hash_one(vec![1, 2, 3].as_slice())
+            hasher.hash_one(vec![1u8, 2, 3, 4].as_slice()),
+            crate::hashers::hash_byte_slice(&hasher.bh, &[1, 2, 3])
         );
         assert_eq!(
-            hasher.hash_one(vec![1, 2, 3].as_slice()),
-            hasher.bh.hash_one(vec![1, 2, 3].as_slice())
+            hasher.hash_one(vec![1u8, 2, 3].as_slice()),
+            crate::hashers::hash_byte_slice(&hasher.bh, &[1, 2, 3])
         );
-        assert_eq!(hasher.hash_one(vec![1, 2].as_slice()), 0);
+        assert_eq!(hasher.hash_one(vec![1u8, 2].as_slice()), 0);
     }
 
     #[test]

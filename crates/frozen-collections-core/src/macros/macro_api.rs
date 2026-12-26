@@ -302,7 +302,7 @@ mod tests {
         check_impl(":: InlineScanSet", quote!({ "1", "2", "3", }));
         check_impl(":: InlineHashSet", quote!({ "1", "2", "3", "4" }));
 
-        check_impl(":: BridgeHasher", quote!({ "1", "2", "3", "4", "5", "6", "7" }));
+        check_impl(":: BytesHasher", quote!({ "1", "2", "3", "4", "5", "6", "7" }));
 
         check_impl(
             ":: LengthHasher",

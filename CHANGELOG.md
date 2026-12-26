@@ -4,11 +4,15 @@
 
 ### Added
 
+- Added raw byte-slice lookup methods (`get_bytes`, `get_bytes_mut`, `get_key_value_bytes`, `contains_key_bytes` on maps; `get_bytes`, `contains_bytes` on sets) on `FzStringMap`, `FzStringSet`, and inline string collections to look up wire `&[u8]` data without UTF-8 validation.
 - Added optional `compact_str` feature (opt-in, disabled by default) with `CompactString`-backed `FzStringMap`, `FzStringSet`, and macro/emitter support for owned string keys.
 - Added `metabench`-based benchmarks (including `map_lookups` and internal `construction` suites) and `scripts/perf_report.rs` to generate Callgrind instruction-count baselines in `BENCHMARKS.md`.
 
 ### Changed
 
+- Added fixed-width word hashing (`1`/`2`/`4`/`8`-byte integer loads) and `3→4` / `5..7→8` range extension for string range hashers (`LeftRangeHasher`, `RightRangeHasher`, `InlineLeftRangeHasher`, `InlineRightRangeHasher`), plus `BytesHasher` for consistent byte/string fallback hashing.
+- Added 1-bit-per-key bitset backing for sparse scalar sets (`SparseScalarLookupSet` in `FzScalarSet` and `InlineSparseScalarLookupSet` in `fz_scalar_set!`), shrinking sparse lookup tables by 8×–64×.
+- Added compile-time magic-multiplier perfect hashing (`InlineScalarMagicHasher`) for structured/aligned sparse scalar sets and non-contiguous byte-position hashing (`InlineBytePositionsHasher`) for mixed-length and scattered-difference compile-time string collections.
 - Devirtualized `FzStringMap` hashers and narrowed collection magnitudes for string maps.
 - Removed the runtime `mask` field from `InlineHashTable` and `InlineHashTableNoCollisions`, deriving it from the `NHS` const generic at compile time.
 - Parameterized `SparseScalarLookupMap` by `CollectionMagnitude` (defaulting to `LargeCollection`).

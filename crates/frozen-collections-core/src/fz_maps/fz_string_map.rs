@@ -2,7 +2,7 @@
 
 use crate::DefaultBuildHasher;
 use crate::analyzers::{SliceKeyAnalysisResult, analyze_slice_keys};
-use crate::hashers::{BridgeHasher, LeftRangeHasher, LengthHasher, RightRangeHasher};
+use crate::hashers::{BytesHasher, LeftRangeHasher, LengthHasher, RightRangeHasher};
 use crate::maps::HashMap;
 use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, len_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
@@ -33,17 +33,17 @@ use {
 
 #[derive(Clone)]
 enum MapTypes<K, V, BH> {
-    BridgeSmall(HashMap<K, V, SmallCollection, BridgeHasher<BH>>),
+    BridgeSmall(HashMap<K, V, SmallCollection, BytesHasher<BH>>),
     LengthSmall(HashMap<K, V, SmallCollection, LengthHasher>),
     LeftRangeSmall(HashMap<K, V, SmallCollection, LeftRangeHasher<BH>>),
     RightRangeSmall(HashMap<K, V, SmallCollection, RightRangeHasher<BH>>),
 
-    BridgeMedium(HashMap<K, V, MediumCollection, BridgeHasher<BH>>),
+    BridgeMedium(HashMap<K, V, MediumCollection, BytesHasher<BH>>),
     LengthMedium(HashMap<K, V, MediumCollection, LengthHasher>),
     LeftRangeMedium(HashMap<K, V, MediumCollection, LeftRangeHasher<BH>>),
     RightRangeMedium(HashMap<K, V, MediumCollection, RightRangeHasher<BH>>),
 
-    BridgeLarge(HashMap<K, V, LargeCollection, BridgeHasher<BH>>),
+    BridgeLarge(HashMap<K, V, LargeCollection, BytesHasher<BH>>),
     LengthLarge(HashMap<K, V, LargeCollection, LengthHasher>),
     LeftRangeLarge(HashMap<K, V, LargeCollection, LeftRangeHasher<BH>>),
     RightRangeLarge(HashMap<K, V, LargeCollection, RightRangeHasher<BH>>),
@@ -115,13 +115,13 @@ where
 {
     match (analysis, magnitude) {
         (SliceKeyAnalysisResult::General, Magnitude::Small) => {
-            MapTypes::BridgeSmall(HashMap::from_dedupped(entries, BridgeHasher::new(bh)).expect("failed to create hash map"))
+            MapTypes::BridgeSmall(HashMap::from_dedupped(entries, BytesHasher::new(bh)).expect("failed to create hash map"))
         }
         (SliceKeyAnalysisResult::General, Magnitude::Medium) => {
-            MapTypes::BridgeMedium(HashMap::from_dedupped(entries, BridgeHasher::new(bh)).expect("failed to create hash map"))
+            MapTypes::BridgeMedium(HashMap::from_dedupped(entries, BytesHasher::new(bh)).expect("failed to create hash map"))
         }
         (SliceKeyAnalysisResult::General, Magnitude::Large) => {
-            MapTypes::BridgeLarge(HashMap::from_dedupped(entries, BridgeHasher::new(bh)).expect("failed to create hash map"))
+            MapTypes::BridgeLarge(HashMap::from_dedupped(entries, BytesHasher::new(bh)).expect("failed to create hash map"))
         }
         (SliceKeyAnalysisResult::Length, Magnitude::Small) => {
             MapTypes::LengthSmall(HashMap::from_dedupped(entries, LengthHasher).expect("failed to create hash map"))
@@ -299,6 +299,54 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         str: Equivalent<K>,
     {
         match_map_types!(&self.map_impl, m => m.contains_key(key.as_ref()))
+    }
+
+    /// Returns a reference to the value corresponding to the raw UTF-8 byte slice key,
+    /// without requiring UTF-8 validation of the query slice.
+    #[inline]
+    #[must_use]
+    pub fn get_bytes(&self, key: impl AsRef<[u8]>) -> Option<&V>
+    where
+        K: AsRef<str>,
+        BH: BuildHasher,
+    {
+        match_map_types!(&self.map_impl, m => m.get_bytes(key.as_ref()))
+    }
+
+    /// Returns a mutable reference to the value corresponding to the raw UTF-8 byte slice key,
+    /// without requiring UTF-8 validation of the query slice.
+    #[inline]
+    #[must_use]
+    pub fn get_bytes_mut(&mut self, key: impl AsRef<[u8]>) -> Option<&mut V>
+    where
+        K: AsRef<str>,
+        BH: BuildHasher,
+    {
+        match_map_types!(&mut self.map_impl, m => m.get_bytes_mut(key.as_ref()))
+    }
+
+    /// Returns the key-value pair corresponding to the raw UTF-8 byte slice key,
+    /// without requiring UTF-8 validation of the query slice.
+    #[inline]
+    #[must_use]
+    pub fn get_key_value_bytes(&self, key: impl AsRef<[u8]>) -> Option<(&K, &V)>
+    where
+        K: AsRef<str>,
+        BH: BuildHasher,
+    {
+        match_map_types!(&self.map_impl, m => m.get_key_value_bytes(key.as_ref()))
+    }
+
+    /// Returns `true` if the map contains a value for the raw UTF-8 byte slice key,
+    /// without requiring UTF-8 validation of the query slice.
+    #[inline]
+    #[must_use]
+    pub fn contains_key_bytes(&self, key: impl AsRef<[u8]>) -> bool
+    where
+        K: AsRef<str>,
+        BH: BuildHasher,
+    {
+        match_map_types!(&self.map_impl, m => m.contains_key_bytes(key.as_ref()))
     }
 
     #[doc = include_str!("../doc_snippets/get_disjoint_mut.md")]

@@ -1180,7 +1180,8 @@ pub mod inline_sets {
 #[doc(hidden)]
 pub mod hashers {
     pub use frozen_collections_core::hashers::{
-        BridgeHasher, InlineLeftRangeHasher, InlineRightRangeHasher, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher,
+        BridgeHasher, BytesHasher, InlineBytePositionsHasher, InlineLeftRangeHasher, InlineRightRangeHasher, InlineScalarMagicHasher,
+        LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher,
     };
 }
 
