@@ -409,4 +409,17 @@ mod tests {
         assert_eq!(get_len(s), 5);
         assert!(!s.is_empty());
     }
+
+    #[test]
+    #[cfg(feature = "compact_str")]
+    fn compact_string_len_and_is_empty() {
+        use compact_str::CompactString;
+        let s = CompactString::from("");
+        assert_eq!(get_len(&s), 0);
+        assert!(s.is_empty());
+
+        let s = CompactString::from("hello");
+        assert_eq!(get_len(&s), 5);
+        assert!(!s.is_empty());
+    }
 }

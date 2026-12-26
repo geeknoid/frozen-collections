@@ -822,6 +822,49 @@ mod tests {
         }
     }
 
+    #[test]
+    fn length_hashing_ignores_custom_len() {
+        #[derive(PartialEq, Eq, Hash)]
+        struct CharCounted(&'static str);
+
+        impl AsRef<str> for CharCounted {
+            fn as_ref(&self) -> &str {
+                self.0
+            }
+        }
+
+        impl Len for CharCounted {
+            fn len(&self) -> usize {
+                self.0.chars().count()
+            }
+        }
+
+        impl Equivalent<CharCounted> for str {
+            fn equivalent(&self, key: &CharCounted) -> bool {
+                self == key.0
+            }
+        }
+
+        // 1, 2, and 4 bytes, but all a single character
+        let keys = ["a", "é", "🦀"];
+        assert!(keys.iter().all(|k| CharCounted(k).len() == 1));
+
+        let entries = DeduppedVec::using_cmp(keys.iter().map(|k| (CharCounted(k), k.len())).collect(), |x, y| x.0.0.cmp(y.0.0));
+        let map = FzStringMap {
+            map_impl: make_map_with_magnitude(
+                entries,
+                SliceKeyAnalysisResult::Length,
+                Magnitude::Small,
+                DefaultBuildHasher::default(),
+            ),
+        };
+
+        for key in keys {
+            assert_eq!(map.get(key), Some(&key.len()));
+            assert_eq!(map.get_bytes(key), Some(&key.len()));
+        }
+    }
+
     #[cfg(feature = "serde")]
     #[test]
     fn deserialize_errors_box_str() {
