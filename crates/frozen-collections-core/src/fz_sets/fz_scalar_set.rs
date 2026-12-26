@@ -305,12 +305,12 @@ where
     where
         M: SeqAccess<'de>,
     {
-        let mut v = Vec::with_capacity(crate::utils::cautious_capacity::<(T, ())>(seq.size_hint()));
+        let mut v = Vec::with_capacity(crate::utils::cautious_capacity::<T>(seq.size_hint()));
         while let Some(x) = seq.next_element()? {
-            v.push((x, ()));
+            v.push(x);
         }
 
-        Ok(FzScalarSet::from(FzScalarMap::new(v)))
+        Ok(FzScalarSet::new(v))
     }
 }
 

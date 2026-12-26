@@ -102,7 +102,7 @@ macro_rules! hash_primary_funcs {
         pub fn get_bytes(&self, value: impl AsRef<[u8]>) -> Option<&T>
         where
             T: AsRef<str>,
-            H: Hasher<[u8]>,
+            H: StrBytesHasher,
         {
             Some(self.map.get_key_value_bytes(value)?.0)
         }
@@ -114,7 +114,7 @@ macro_rules! hash_primary_funcs {
         pub fn contains_bytes(&self, value: impl AsRef<[u8]>) -> bool
         where
             T: AsRef<str>,
-            H: Hasher<[u8]>,
+            H: StrBytesHasher,
         {
             self.map.contains_key_bytes(value)
         }

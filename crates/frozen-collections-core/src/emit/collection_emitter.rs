@@ -330,8 +330,16 @@ impl CollectionEmitter {
                 if entries.len() < 8 {
                     generator.gen_inline_scan(entries.into())
                 } else {
-                    let key_indices: Vec<usize> = entries.iter().map(|e| e.key.index()).collect();
-                    if let Some((mul, shift)) = find_scalar_magic(&key_indices) {
+                    // Magic hashing consumes every index bit, so it needs the index computed here on the host to match the
+                    // one computed on the target. ScalarHasher only consumes low-order bits, which always match.
+                    let magic = if K::TARGET_DEPENDENT_INDEX {
+                        None
+                    } else {
+                        let key_indices: Vec<usize> = entries.iter().map(|e| e.key.index()).collect();
+                        find_scalar_magic(&key_indices)
+                    };
+
+                    if let Some((mul, shift)) = magic {
                         struct MagicHasher {
                             mul: u64,
                             shift: u32,

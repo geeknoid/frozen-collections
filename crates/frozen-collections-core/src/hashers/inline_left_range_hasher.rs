@@ -1,6 +1,6 @@
 //! Implementation of inline left range hasher.
 
-use crate::traits::Hasher;
+use crate::traits::{Hasher, StrBytesHasher};
 use crate::utils::cold;
 use core::hash::BuildHasher;
 use foldhash::fast::FixedState;
@@ -56,6 +56,11 @@ where
     fn hash_one(&self, value: &AR) -> u64 {
         self.hash_one(value.as_ref().as_bytes())
     }
+}
+
+impl<const RANGE_START: usize, const RANGE_END: usize, BH> StrBytesHasher for InlineLeftRangeHasher<RANGE_START, RANGE_END, BH> where
+    BH: BuildHasher
+{
 }
 
 #[cfg(test)]

@@ -412,6 +412,26 @@ fn magic_multiplier_perfect_hash_scalar_collections() {
         assert_eq!(pow2_map.get(&((1u32 << i) + 5)), None);
     }
 
+    // `isize` indices depend on the target's pointer width, so a table generated on a host with a different
+    // pointer width would be laid out for the wrong hashes. These must stay on ScalarHasher.
+    let expanded_isize = fz_scalar_set_macro(quote!({
+        1_isize, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768,
+    }))
+    .unwrap()
+    .to_string();
+    assert!(
+        expanded_isize.contains(":: ScalarHasher") && !expanded_isize.contains("InlineScalarMagicHasher"),
+        "expected target-independent hashing for isize keys, got: {expanded_isize}"
+    );
+
+    let isize_set = fz_scalar_set!({
+        1_isize, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768,
+    });
+    for i in 0..16 {
+        assert!(isize_set.contains(&(1_isize << i)));
+        assert!(!isize_set.contains(&-(1_isize << i)));
+    }
+
     // 16 multiples of 64 (aligned sparse keys): every key has low 6 bits == 0.
     let expanded_set = fz_scalar_set_macro(quote!({
         0, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960,

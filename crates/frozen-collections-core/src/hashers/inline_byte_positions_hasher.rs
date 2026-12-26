@@ -1,6 +1,6 @@
 //! Implementation of inline non-contiguous byte-position hasher.
 
-use crate::traits::Hasher;
+use crate::traits::{Hasher, StrBytesHasher};
 
 /// Hashes byte slices and strings by sampling up to 4 non-contiguous byte positions plus length.
 ///
@@ -51,6 +51,11 @@ where
     fn hash_one(&self, value: &AR) -> u64 {
         self.hash_one(value.as_ref().as_bytes())
     }
+}
+
+impl<const P0: usize, const P1: usize, const P2: usize, const P3: usize, const COUNT: usize, const MUL: u64> StrBytesHasher
+    for InlineBytePositionsHasher<P0, P1, P2, P3, COUNT, MUL>
+{
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 
 use crate::DefaultBuildHasher;
 use crate::hashers::hash_byte_slice;
-use crate::traits::Hasher;
+use crate::traits::{Hasher, StrBytesHasher};
 use core::hash::BuildHasher;
 
 /// Hashes byte slices and string types consistently by their underlying bytes.
@@ -60,6 +60,8 @@ where
         Self::new(BH::default())
     }
 }
+
+impl<BH> StrBytesHasher for BytesHasher<BH> where BH: BuildHasher {}
 
 #[cfg(test)]
 mod tests {

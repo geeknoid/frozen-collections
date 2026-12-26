@@ -1,7 +1,7 @@
 //! Implementation of right range hasher.
 
 use crate::DefaultBuildHasher;
-use crate::traits::Hasher;
+use crate::traits::{Hasher, StrBytesHasher};
 use crate::utils::cold;
 use core::hash::BuildHasher;
 use core::ops::Range;
@@ -69,6 +69,8 @@ where
         Self::new(BH::default(), 0..0)
     }
 }
+
+impl<BH> StrBytesHasher for RightRangeHasher<BH> where BH: BuildHasher {}
 
 #[cfg(test)]
 mod tests {

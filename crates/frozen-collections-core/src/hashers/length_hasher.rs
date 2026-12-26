@@ -1,6 +1,6 @@
 //! Implementation of length hasher.
 
-use crate::traits::{Hasher, Len};
+use crate::traits::{Hasher, Len, StrBytesHasher};
 
 /// Returns the value's length as the hash.
 ///
@@ -17,6 +17,8 @@ where
         value.len() as u64
     }
 }
+
+impl StrBytesHasher for LengthHasher {}
 
 #[cfg(test)]
 mod tests {

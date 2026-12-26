@@ -380,7 +380,7 @@ macro_rules! hash_primary_funcs {
         pub fn get_bytes(&self, key: impl AsRef<[u8]>) -> Option<&V>
         where
             K: AsRef<str>,
-            H: Hasher<[u8]>,
+            H: StrBytesHasher,
         {
             let key = key.as_ref();
             self.entries
@@ -395,7 +395,7 @@ macro_rules! hash_primary_funcs {
         pub fn get_bytes_mut(&mut self, key: impl AsRef<[u8]>) -> Option<&mut V>
         where
             K: AsRef<str>,
-            H: Hasher<[u8]>,
+            H: StrBytesHasher,
         {
             let key = key.as_ref();
             self.entries
@@ -410,7 +410,7 @@ macro_rules! hash_primary_funcs {
         pub fn get_key_value_bytes(&self, key: impl AsRef<[u8]>) -> Option<(&K, &V)>
         where
             K: AsRef<str>,
-            H: Hasher<[u8]>,
+            H: StrBytesHasher,
         {
             let key = key.as_ref();
             self.entries
@@ -425,7 +425,7 @@ macro_rules! hash_primary_funcs {
         pub fn contains_key_bytes(&self, key: impl AsRef<[u8]>) -> bool
         where
             K: AsRef<str>,
-            H: Hasher<[u8]>,
+            H: StrBytesHasher,
         {
             let key = key.as_ref();
             self.entries

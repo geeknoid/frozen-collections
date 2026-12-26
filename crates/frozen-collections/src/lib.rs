@@ -248,7 +248,9 @@
 pub use frozen_collections_core::traits::{Map, MapExtras, MapIteration, MapQuery, Scalar, Set, SetExtras, SetIteration, SetOps, SetQuery};
 
 #[doc(hidden)]
-pub use frozen_collections_core::traits::{CollectionMagnitude, Hasher, LargeCollection, Len, MediumCollection, SmallCollection};
+pub use frozen_collections_core::traits::{
+    CollectionMagnitude, Hasher, LargeCollection, Len, MediumCollection, SmallCollection, StrBytesHasher,
+};
 
 #[cfg(feature = "compact_str")]
 #[doc(hidden)]
