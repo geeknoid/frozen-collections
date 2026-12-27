@@ -6,7 +6,6 @@ Open performance research and optimization ideas for `frozen-collections`. Every
 
 - [Hash Maps & Sets](#hash-maps--sets)
 - [Ordered Maps & Sets](#ordered-maps--sets)
-- [Cross-Cutting Memory Layout & Execution](#cross-cutting-memory-layout--execution)
 
 ---
 
@@ -48,15 +47,3 @@ Open performance research and optimization ideas for `frozen-collections`. Every
   - Paolo Ferragina & Giorgio Vinciguerra, *"The PGM-index: a fully-dynamic compressed learned index with provable worst-case bounds"* (PVLDB 2020): https://arxiv.org/abs/1910.06169
   - Andreas Kipf et al., *"RadixSpline: A Single-Pass Learned Index"* (aiDM@SIGMOD 2020): https://arxiv.org/abs/2004.14541
   - Ryan Marcus et al., *"Benchmarking Learned Indexes (SOSD)"* (PVLDB 2020): https://arxiv.org/abs/2006.12804
-
----
-
-## Cross-Cutting Memory Layout & Execution
-
-### 5. Batch / Streaming Lookup API with Software Prefetching (AMAC)
-- **Targets:** New batch query API (e.g. `get_many_batch` / `contains_batch`) across `FzHashMap`, `FzStringMap`, `FzScalarMap`, `FzOrderedMap`
-- **Idea:** Single-key lookups on large tables (> L3 cache) are latency-bound by serial DRAM stalls (~150–200 cycles each). A batch/streaming lookup API pipelines `K` (e.g., 16–32) independent lookups concurrently using software prefetching (Group Prefetching or Asynchronous Memory Access Chaining / AMAC), overlapping DRAM fetches to exploit hardware Memory-Level Parallelism (MLP) for 2×–4× higher throughput.
-- **Trade-offs:** New API surface (only helps callers that have a batch/stream of keys to look up, such as joins, log enrichment, or packet/token classification); no impact on single-key `.get()`.
-- **References:**
-  - Onur Kocberber, Babak Falsafi, Boris Grot, *"Asynchronous Memory Access Chaining"* (PVLDB 2015): https://www.vldb.org/pvldb/vol9/p252-kocberber.pdf
-  - Ragnar Groot Koerkamp, *"PtrHash"* (`index_stream` software-prefetched batch queries): https://arxiv.org/abs/2502.15539
