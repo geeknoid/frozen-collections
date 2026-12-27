@@ -19,7 +19,7 @@ Generated directly from the `metabench` suite by `scripts/perf_report.rs`. Do no
 
 These benchmarks compare the lookup cost of `frozen-collections` against the canonical Rust standard library collections (`std::collections::HashSet` with its default SipHash hasher, `HashSet` with `foldhash`, and `std::collections::BTreeSet`).
 
-Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the ratio relative to the canonical standard collection in the first column. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across builds (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.
+Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the percentage of what the canonical standard collection in the first column needs. For example, 25% means a quarter of the instructions. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across builds (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.
 
 Every case probes `N` present keys and `N` absent keys (50% hit rate). Collection construction and probe setup run outside the measured region.
 
@@ -39,10 +39,10 @@ Scalar sets whose keys form a contiguous integer range.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzScalarSet` | `fz_scalar_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 131.7 Ir (1.00x) | 39.3 Ir (3.35x fewer) | 28.5 Ir (4.62x fewer) | 16.0 Ir (8.23x fewer) |
-| `16` | 32 | 125.8 Ir (1.00x) | 37.6 Ir (3.34x fewer) | 23.2 Ir (5.42x fewer) | 13.8 Ir (9.11x fewer) |
-| `256` | 512 | 126.0 Ir (1.00x) | 35.2 Ir (3.57x fewer) | 22.1 Ir (5.71x fewer) | 14.6 Ir (8.60x fewer) |
-| `1000` | 2,000 | 125.0 Ir (1.00x) | 35.3 Ir (3.55x fewer) | 22.0 Ir (5.68x fewer) | 14.5 Ir (8.60x fewer) |
+| `3` | 6 | 131.7 Ir (100%) | 39.3 Ir (30%) | 28.5 Ir (22%) | 16.0 Ir (12%) |
+| `16` | 32 | 125.8 Ir (100%) | 37.6 Ir (30%) | 23.2 Ir (18%) | 13.8 Ir (11%) |
+| `256` | 512 | 126.0 Ir (100%) | 35.2 Ir (28%) | 22.1 Ir (18%) | 14.6 Ir (12%) |
+| `1000` | 2,000 | 125.0 Ir (100%) | 35.3 Ir (28%) | 22.0 Ir (18%) | 14.5 Ir (12%) |
 
 ### sparse_scalar
 
@@ -50,10 +50,10 @@ Scalar sets whose keys form a non-contiguous integer range.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzScalarSet` | `fz_scalar_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 131.7 Ir (1.00x) | 39.3 Ir (3.35x fewer) | 30.0 Ir (4.39x fewer) | 19.5 Ir (6.75x fewer) |
-| `16` | 32 | 125.8 Ir (1.00x) | 35.8 Ir (3.51x fewer) | 24.7 Ir (5.09x fewer) | 16.5 Ir (7.61x fewer) |
-| `256` | 512 | 125.0 Ir (1.00x) | 35.5 Ir (3.52x fewer) | 23.6 Ir (5.30x fewer) | 18.2 Ir (6.88x fewer) |
-| `1000` | 2,000 | 125.1 Ir (1.00x) | 35.3 Ir (3.54x fewer) | 23.5 Ir (5.32x fewer) | 17.6 Ir (7.12x fewer) |
+| `3` | 6 | 131.7 Ir (100%) | 39.3 Ir (30%) | 30.0 Ir (23%) | 19.5 Ir (15%) |
+| `16` | 32 | 125.8 Ir (100%) | 35.8 Ir (28%) | 24.7 Ir (20%) | 16.5 Ir (13%) |
+| `256` | 512 | 125.0 Ir (100%) | 35.5 Ir (28%) | 23.6 Ir (19%) | 18.2 Ir (15%) |
+| `1000` | 2,000 | 125.1 Ir (100%) | 35.3 Ir (28%) | 23.5 Ir (19%) | 17.6 Ir (14%) |
 
 ### random_scalar
 
@@ -61,10 +61,10 @@ Scalar sets whose keys are randomly distributed across `i32`.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzScalarSet` | `fz_scalar_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 131.7 Ir (1.00x) | 39.3 Ir (3.35x fewer) | 44.0 Ir (2.99x fewer) | 17.7 Ir (7.45x fewer) |
-| `16` | 32 | 125.8 Ir (1.00x) | 35.8 Ir (3.51x fewer) | 38.7 Ir (3.25x fewer) | 15.7 Ir (8.01x fewer) |
-| `256` | 512 | 125.4 Ir (1.00x) | 35.3 Ir (3.55x fewer) | 40.5 Ir (3.09x fewer) | 18.8 Ir (6.68x fewer) |
-| `1000` | 2,000 | 124.9 Ir (1.00x) | 35.4 Ir (3.53x fewer) | 39.7 Ir (3.14x fewer) | 20.7 Ir (6.04x fewer) |
+| `3` | 6 | 131.7 Ir (100%) | 39.3 Ir (30%) | 44.0 Ir (33%) | 17.7 Ir (13%) |
+| `16` | 32 | 125.8 Ir (100%) | 35.8 Ir (28%) | 38.7 Ir (31%) | 15.7 Ir (12%) |
+| `256` | 512 | 125.4 Ir (100%) | 35.3 Ir (28%) | 40.5 Ir (32%) | 18.8 Ir (15%) |
+| `1000` | 2,000 | 124.9 Ir (100%) | 35.4 Ir (28%) | 39.7 Ir (32%) | 20.7 Ir (17%) |
 
 ### random_string
 
@@ -72,10 +72,10 @@ String sets whose keys are random lowercase ASCII strings.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzStringSet` | `fz_string_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 222.3 Ir (1.00x) | 91.0 Ir (2.44x fewer) | 109.5 Ir (2.03x fewer) | 53.7 Ir (4.14x fewer) |
-| `16` | 32 | 215.2 Ir (1.00x) | 87.1 Ir (2.47x fewer) | 113.3 Ir (1.90x fewer) | 43.9 Ir (4.90x fewer) |
-| `256` | 512 | 214.2 Ir (1.00x) | 87.4 Ir (2.45x fewer) | 108.3 Ir (1.98x fewer) | 46.6 Ir (4.60x fewer) |
-| `1000` | 2,000 | 213.8 Ir (1.00x) | 86.9 Ir (2.46x fewer) | 108.5 Ir (1.97x fewer) | 47.0 Ir (4.55x fewer) |
+| `3` | 6 | 222.3 Ir (100%) | 91.0 Ir (41%) | 109.5 Ir (49%) | 53.7 Ir (24%) |
+| `16` | 32 | 215.2 Ir (100%) | 87.1 Ir (40%) | 113.3 Ir (53%) | 43.9 Ir (20%) |
+| `256` | 512 | 214.2 Ir (100%) | 87.4 Ir (41%) | 108.3 Ir (51%) | 46.6 Ir (22%) |
+| `1000` | 2,000 | 213.8 Ir (100%) | 86.9 Ir (41%) | 108.5 Ir (51%) | 47.0 Ir (22%) |
 
 ### prefixed_string
 
@@ -83,10 +83,10 @@ String sets whose keys share a common `Color-` prefix.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzStringSet` | `fz_string_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 233.3 Ir (1.00x) | 105.7 Ir (2.21x fewer) | 110.3 Ir (2.11x fewer) | 53.5 Ir (4.36x fewer) |
-| `16` | 32 | 226.3 Ir (1.00x) | 98.2 Ir (2.31x fewer) | 113.8 Ir (1.99x fewer) | 44.5 Ir (5.09x fewer) |
-| `256` | 512 | 227.2 Ir (1.00x) | 95.7 Ir (2.37x fewer) | 108.5 Ir (2.09x fewer) | 46.9 Ir (4.85x fewer) |
-| `1000` | 2,000 | 226.4 Ir (1.00x) | 95.3 Ir (2.38x fewer) | 108.7 Ir (2.08x fewer) | 47.2 Ir (4.80x fewer) |
+| `3` | 6 | 233.3 Ir (100%) | 105.7 Ir (45%) | 110.3 Ir (47%) | 53.5 Ir (23%) |
+| `16` | 32 | 226.3 Ir (100%) | 98.2 Ir (43%) | 113.8 Ir (50%) | 44.5 Ir (20%) |
+| `256` | 512 | 227.2 Ir (100%) | 95.7 Ir (42%) | 108.5 Ir (48%) | 46.9 Ir (21%) |
+| `1000` | 2,000 | 226.4 Ir (100%) | 95.3 Ir (42%) | 108.7 Ir (48%) | 47.2 Ir (21%) |
 
 ### hashed
 
@@ -94,10 +94,10 @@ Sets of composite `Record { name: String, age: i32 }` keys.
 
 | Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzHashSet` | `fz_hash_set` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 285.3 Ir (1.00x) | 82.0 Ir (3.48x fewer) | 93.7 Ir (3.05x fewer) | 93.7 Ir (3.05x fewer) |
-| `16` | 32 | 267.3 Ir (1.00x) | 75.7 Ir (3.53x fewer) | 87.7 Ir (3.05x fewer) | 87.7 Ir (3.05x fewer) |
-| `256` | 512 | 262.6 Ir (1.00x) | 74.4 Ir (3.53x fewer) | 86.3 Ir (3.04x fewer) | 86.3 Ir (3.04x fewer) |
-| `1000` | 2,000 | 262.8 Ir (1.00x) | 74.8 Ir (3.51x fewer) | 86.3 Ir (3.04x fewer) | 86.3 Ir (3.04x fewer) |
+| `3` | 6 | 285.3 Ir (100%) | 82.0 Ir (29%) | 93.7 Ir (33%) | 93.7 Ir (33%) |
+| `16` | 32 | 267.3 Ir (100%) | 75.7 Ir (28%) | 87.7 Ir (33%) | 87.7 Ir (33%) |
+| `256` | 512 | 262.6 Ir (100%) | 74.4 Ir (28%) | 86.3 Ir (33%) | 86.3 Ir (33%) |
+| `1000` | 2,000 | 262.8 Ir (100%) | 74.8 Ir (28%) | 86.3 Ir (33%) | 86.3 Ir (33%) |
 
 ### ordered
 
@@ -105,8 +105,8 @@ Ordered sets of composite `Record { name: String, age: i32 }` keys.
 
 | Size | Probes | `BTreeSet` | `FzOrderedSet` | `fz_ordered_set` |
 |---:|---:|---:|---:|---:|
-| `3` | 6 | 130.5 Ir (1.00x) | 123.8 Ir (1.05x fewer) | 123.8 Ir (1.05x fewer) |
-| `16` | 32 | 298.3 Ir (1.00x) | 203.6 Ir (1.47x fewer) | 203.6 Ir (1.47x fewer) |
-| `256` | 512 | 631.0 Ir (1.00x) | 531.4 Ir (1.19x fewer) | 531.4 Ir (1.19x fewer) |
-| `1000` | 2,000 | 781.8 Ir (1.00x) | 680.9 Ir (1.15x fewer) | 680.9 Ir (1.15x fewer) |
+| `3` | 6 | 130.5 Ir (100%) | 123.8 Ir (95%) | 123.8 Ir (95%) |
+| `16` | 32 | 298.3 Ir (100%) | 203.6 Ir (68%) | 203.6 Ir (68%) |
+| `256` | 512 | 631.0 Ir (100%) | 531.4 Ir (84%) | 531.4 Ir (84%) |
+| `1000` | 2,000 | 781.8 Ir (100%) | 680.9 Ir (87%) | 680.9 Ir (87%) |
 

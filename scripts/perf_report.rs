@@ -505,21 +505,10 @@ fn format_u64(value: u64) -> String {
     out.chars().rev().collect()
 }
 
-fn format_cell(total_ir: u64, baseline_ir: u64, probes: u64, is_baseline: bool) -> String {
+fn format_cell(total_ir: u64, baseline_ir: u64, probes: u64) -> String {
     let per_lookup = total_ir as f64 / probes as f64;
-    if is_baseline {
-        format!("{per_lookup:.1} Ir (1.00x)")
-    } else if total_ir == 0 {
-        format!("{per_lookup:.1} Ir")
-    } else {
-        let ratio = baseline_ir as f64 / total_ir as f64;
-        if ratio >= 1.0 {
-            format!("{per_lookup:.1} Ir ({ratio:.2}x fewer)")
-        } else {
-            let slower = total_ir as f64 / baseline_ir as f64;
-            format!("{per_lookup:.1} Ir ({slower:.2}x more)")
-        }
-    }
+    let percentage = total_ir as f64 / baseline_ir as f64 * 100.0;
+    format!("{per_lookup:.1} Ir ({percentage:.0}%)")
 }
 
 fn render(artifact: &Artifact) -> Result<String, String> {
@@ -550,7 +539,7 @@ fn render(artifact: &Artifact) -> Result<String, String> {
     .unwrap();
     writeln!(
         out,
-        "Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the ratio relative to the canonical standard collection in the first column. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across builds (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.\n"
+        "Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the percentage of what the canonical standard collection in the first column needs. For example, 25% means a quarter of the instructions. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across builds (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.\n"
     )
     .unwrap();
     writeln!(
@@ -635,7 +624,7 @@ fn render(artifact: &Artifact) -> Result<String, String> {
                         suite.group
                     )
                 })?;
-                let cell = format_cell(total_ir, baseline_ir, probes, variant == suite.baseline);
+                let cell = format_cell(total_ir, baseline_ir, probes);
                 write!(out, " | {cell}").unwrap();
             }
             writeln!(out, " |").unwrap();
