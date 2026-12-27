@@ -1,6 +1,3 @@
-[files]
-exclude = ["RESEARCH.md"]
-
 [vocabulary]
 domain-vocabularies = ["code", "rust"]
 words = [
