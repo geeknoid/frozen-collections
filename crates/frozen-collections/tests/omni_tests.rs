@@ -85,7 +85,7 @@ macro_rules! test_all {
         test_set_iter(&s, &set_reference);
         test_set_serialization::<_, _, FzOrderedSet<_>>(&s);
 
-        let mut m = EytzingerSearchMap::new(map_input.clone());
+        let mut m = OrderedSearchMap::new(map_input.clone());
         test_map(&m, &map_reference, &map_other);
         test_map_ops(&m, &map_reference);
         test_map_iter(&m, &map_reference);
@@ -374,7 +374,7 @@ macro_rules! test_all {
 
 #[test]
 fn test_common() {
-    let m = EytzingerSearchMap::new(vec![(1, 2)]);
+    let m = OrderedSearchMap::new(vec![(1, 2)]);
     test_map_serialization::<_, _, _, FzOrderedMap<_, _>>(&m);
 
     test_all!(1, 2, 3 ; 3, 4, 5);
@@ -497,8 +497,8 @@ fn test_map_empties() {
     test_map_empty(&hashbrown::HashMap::<i32, i32>::default());
     test_map_empty(&hashbrown::HashMap::<i32, i32>::from_iter(vec![]));
 
-    test_map_empty(&EytzingerSearchMap::<i32, i32>::default());
-    test_map_empty(&EytzingerSearchMap::<i32, i32>::new(vec![]));
+    test_map_empty(&OrderedSearchMap::<i32, i32>::default());
+    test_map_empty(&OrderedSearchMap::<i32, i32>::new(vec![]));
 
     test_map_empty(&ScanMap::<i32, i32>::default());
     test_map_empty(&ScanMap::<i32, i32>::new(vec![]));

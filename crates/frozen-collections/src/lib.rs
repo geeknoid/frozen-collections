@@ -228,6 +228,9 @@
 //! - **Eytzinger Search**. For larger collections where the keys implement the [`Ord`] trait,
 //!   a cache-friendly Eytzinger search is used.
 //!
+//! - **B-Tree Search**. For larger collections where the keys implement the [`Ord`] trait and own memory, such as
+//!   structs containing strings, searching an implicit B-tree leads to even fewer cache misses.
+//!
 //! # Cargo Features
 //!
 //! You can specify the following features when you include the `frozen_collections` crate in your
@@ -1158,7 +1161,7 @@ pub mod sets {
 #[doc(hidden)]
 pub mod maps {
     pub use frozen_collections_core::maps::{
-        DenseScalarLookupMap, EytzingerSearchMap, HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, ScanMap,
+        DenseScalarLookupMap, HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, OrderedSearchMap, ScanMap,
         SparseScalarLookupMap, Values, ValuesMut,
     };
 }

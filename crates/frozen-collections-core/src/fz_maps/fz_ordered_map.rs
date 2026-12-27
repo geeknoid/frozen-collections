@@ -4,7 +4,7 @@ use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs,
     len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
 };
-use crate::maps::{EytzingerSearchMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
+use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, OrderedSearchMap, Values, ValuesMut};
 use crate::traits::{Len, Map, MapExtras, MapIteration, MapQuery};
 use crate::utils::SortedAndDeduppedVec;
 use core::fmt::{Debug, Formatter, Result};
@@ -38,7 +38,7 @@ use {
 /// this type as they generally perform better.
 #[derive(Clone)]
 pub struct FzOrderedMap<K, V> {
-    map_impl: EytzingerSearchMap<K, V>,
+    map_impl: OrderedSearchMap<K, V>,
 }
 
 impl<K, V> FzOrderedMap<K, V> {
@@ -52,7 +52,7 @@ impl<K, V> FzOrderedMap<K, V> {
         let entries = SortedAndDeduppedVec::new(entries, |x, y| x.0.cmp(&y.0));
 
         Self {
-            map_impl: { EytzingerSearchMap::from_sorted_and_dedupped(entries) },
+            map_impl: { OrderedSearchMap::from_sorted_and_dedupped(entries) },
         }
     }
 
@@ -178,7 +178,7 @@ impl<K, V> FzOrderedMap<K, V> {
 impl<K, V> Default for FzOrderedMap<K, V> {
     fn default() -> Self {
         Self {
-            map_impl: EytzingerSearchMap::default(),
+            map_impl: OrderedSearchMap::default(),
         }
     }
 }

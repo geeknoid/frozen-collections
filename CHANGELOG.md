@@ -21,6 +21,8 @@
 - Shrunk `LargeCollection` indices from 8 to 4 bytes, halving the slot tables of `FzHashMap`, `FzHashSet`, and other large hash and sparse scalar collections, which speeds up lookups in collections with roughly 100,000 entries or more.
 - Parameterized `SparseScalarLookupMap` by `CollectionMagnitude` (defaulting to `LargeCollection`).
 - Stored keys and values in separate arrays in `FzOrderedMap` and `InlineEytzingerSearchMap`, so that searches no longer load values into the cache. `InlineEytzingerSearchMap::new_raw` now takes a key array and a value array.
+- Made `FzOrderedMap` and `FzOrderedSet` use a B-tree layout for collections of 32 entries or more whose keys own memory, such as structs containing strings, which makes lookups in these collections faster in exchange for slightly slower construction.
+- Renamed `EytzingerSearchMap` to `OrderedSearchMap`, since it no longer always uses Eytzinger search.
 - Removed `emit` (and target-side `frozen-collections-core/macros`) from default features, gated `const-random` behind `emit`/`macros`, and moved benchmarks and `build.rs` into an internal `benchmarks` workspace crate.
 - Reorganized all workspace crates under `crates/`.
 - Bumped MSRV to 1.95.0 and updated all tool and crate dependencies.

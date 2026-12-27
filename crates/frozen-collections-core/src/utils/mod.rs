@@ -1,12 +1,14 @@
 //! Utility functions and types for internal use.
 
 pub(crate) use bitvec::*;
+pub(crate) use btree::*;
 pub(crate) use dedup::*;
 pub(crate) use eytzinger::*;
 pub(crate) use hints::*;
 pub(crate) use ranged_eq::*;
 
 mod bitvec;
+mod btree;
 mod dedup;
 mod eytzinger;
 mod hints;

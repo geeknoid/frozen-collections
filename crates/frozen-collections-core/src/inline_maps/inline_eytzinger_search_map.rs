@@ -1,9 +1,9 @@
 //! Implementation of inline eytzinger search map.
 
 use crate::maps::decl_macros::{
-    debug_trait_funcs, eytzinger_search_primary_funcs, get_disjoint_mut_funcs, index_trait_funcs, into_iterator_trait_funcs,
-    into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs,
-    map_query_trait_funcs, partial_eq_trait_funcs, split_primary_funcs,
+    debug_trait_funcs, get_disjoint_mut_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs,
+    into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs,
+    ordered_search_primary_funcs, partial_eq_trait_funcs, split_primary_funcs,
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
 use crate::traits::{Len, Map, MapExtras, MapIteration, MapQuery};
@@ -81,7 +81,15 @@ impl<K, V, const SZ: usize> InlineEytzingerSearchMap<K, V, SZ> {
             .unwrap_or_else(|_| unreachable!("cannot convert to array: length mismatch"))
     }
 
-    eytzinger_search_primary_funcs!();
+    ordered_search_primary_funcs!();
+
+    #[inline]
+    fn find_index<Q>(&self, key: &Q) -> Option<usize>
+    where
+        Q: ?Sized + Comparable<K>,
+    {
+        eytzinger_search_by(&self.keys, |k| key.compare(k).reverse())
+    }
     split_primary_funcs!(const_len);
 }
 
@@ -197,7 +205,7 @@ mod tests {
     use alloc::vec;
 
     #[test]
-    fn new_deduplicates_and_builds_eytzinger_map() {
+    fn new_deduplicates_and_builds_eytzinger_layout() {
         let map: InlineEytzingerSearchMap<i32, i32, 3> = InlineEytzingerSearchMap::new(vec![(3, 30), (1, 10), (2, 20), (1, 11)]);
         assert_eq!(map.len(), 3);
         assert_eq!(map.get(&1), Some(&11));

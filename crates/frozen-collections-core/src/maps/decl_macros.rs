@@ -166,7 +166,7 @@ macro_rules! dense_scalar_lookup_primary_funcs {
 }
 
 /// Search functions for maps with parallel `keys` and `values` fields of equal length, where `keys` uses the Eytzinger layout.
-macro_rules! eytzinger_search_primary_funcs {
+macro_rules! ordered_search_primary_funcs {
     () => {
         #[doc = include_str!("../doc_snippets/get.md")]
         #[inline]
@@ -218,14 +218,6 @@ macro_rules! eytzinger_search_primary_funcs {
             Q: ?Sized + Comparable<K>,
         {
             self.find_index(key).is_some()
-        }
-
-        #[inline]
-        fn find_index<Q>(&self, key: &Q) -> Option<usize>
-        where
-            Q: ?Sized + Comparable<K>,
-        {
-            eytzinger_search_by(&self.keys, |k| key.compare(k).reverse())
         }
 
         get_disjoint_mut_funcs!("Split");
@@ -1004,7 +996,6 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
 pub(crate) use common_primary_funcs;
 pub(crate) use debug_trait_funcs;
 pub(crate) use dense_scalar_lookup_primary_funcs;
-pub(crate) use eytzinger_search_primary_funcs;
 pub(crate) use get_disjoint_mut_funcs;
 pub(crate) use hash_primary_funcs;
 pub(crate) use index_trait_funcs;
@@ -1015,6 +1006,7 @@ pub(crate) use len_trait_funcs;
 pub(crate) use map_extras_trait_funcs;
 pub(crate) use map_iteration_trait_funcs;
 pub(crate) use map_query_trait_funcs;
+pub(crate) use ordered_search_primary_funcs;
 pub(crate) use partial_eq_trait_funcs;
 pub(crate) use scan_primary_funcs;
 pub(crate) use sparse_scalar_lookup_primary_funcs;
@@ -1026,7 +1018,7 @@ pub(crate) use split_primary_funcs;
 #[cfg(all(test, feature = "std"))]
 mod tests {
     use crate::hashers::BridgeHasher;
-    use crate::maps::{EytzingerSearchMap, HashMap, ScanMap};
+    use crate::maps::{HashMap, OrderedSearchMap, ScanMap};
     use alloc::vec;
     use core::cmp::Ordering;
     use core::hash::{Hash, Hasher};
@@ -1072,10 +1064,10 @@ mod tests {
             .is_err()
         );
 
-        let mut eytzinger_map = EytzingerSearchMap::<i32, i32>::new(vec![(1, 10), (2, 20)]);
+        let mut ordered_map = OrderedSearchMap::<i32, i32>::new(vec![(1, 10), (2, 20)]);
         assert!(
             catch_unwind(AssertUnwindSafe(|| {
-                let _ = eytzinger_map.get_disjoint_mut([&q1, &q2]);
+                let _ = ordered_map.get_disjoint_mut([&q1, &q2]);
             }))
             .is_err()
         );
