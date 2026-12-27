@@ -179,11 +179,12 @@ jobs:
         env:
           CARGO_BUILD_WARNINGS: warn
         run: cargo +${{ env.RUST_NIGHTLY }} careful nextest run --all-features --color always --target ${{ matrix.target }}
-      - name: Miri
+      - name: Miri (core)
         if: success() || failure()
-        run: |
-          cargo +${{ env.RUST_NIGHTLY }} miri test --all-features --test omni_tests
-          cargo +${{ env.RUST_NIGHTLY }} miri test --all-features -p frozen-collections-core --tests
+        run: cargo +${{ env.RUST_NIGHTLY }} miri test --all-features -p frozen-collections-core --tests
+      - name: Miri (omni_tests)
+        if: success() || failure()
+        run: cargo +${{ env.RUST_NIGHTLY }} miri test --all-features --test omni_tests
 
   mutation-testing:
     if: github.event_name == 'pull_request'

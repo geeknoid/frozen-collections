@@ -92,8 +92,22 @@ where
         self.entries.has_clumps()
     }
 
+    /// Returns whether lookups are slow for some of the keys.
+    pub(crate) fn has_long_slots(&self) -> bool {
+        self.entries.has_long_slots()
+    }
+
     pub(crate) fn into_dedupped(self) -> DeduppedVec<(K, V)> {
         DeduppedVec::from_unique(self.entries.entries.into_vec())
+    }
+
+    /// Creates a map with the same entries, using the table size that causes the fewest collisions.
+    pub(crate) fn with_best_size(self) -> Self
+    where
+        H: Hasher<K>,
+    {
+        let entries = DeduppedVec::from_unique(self.entries.entries.into_vec());
+        Self::from_dedupped(entries, self.hasher).unwrap_or_else(|_| unreachable!("the number of entries didn't change"))
     }
 
     /// Creates a map with the same entries, but using another hasher.

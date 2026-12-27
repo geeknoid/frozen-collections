@@ -76,7 +76,7 @@ impl<K, V> FzScalarMap<K, V> {
                 ScalarKeyAnalysisResult::SparseRange => MapTypes::Sparse(SparseScalarLookupMap::from_sorted_and_dedupped(entries)),
                 ScalarKeyAnalysisResult::General => {
                     let map = HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map");
-                    if map.has_clumps() {
+                    if map.has_clumps() || map.has_long_slots() {
                         MapTypes::SpreadHash(map.with_other_hasher(SpreadScalarHasher::default()))
                     } else {
                         MapTypes::Hash(map)
@@ -412,6 +412,21 @@ mod hashing_tests {
             let keys: Vec<u64> = (0..500).map(|i| i * step).collect();
             check_implementation(true, &keys);
         }
+
+        // only 8 keys for each slot, but there are no slots with fewer keys
+        let keys: Vec<u64> = (0..512).map(|i| (i << 40) | (i % 64)).collect();
+        check_implementation(true, &keys);
+    }
+
+    #[test]
+    fn spreads_keys_when_a_few_share_a_slot() {
+        let keys = |shared: u64| {
+            let mut keys: Vec<u64> = (0..shared).map(|i| i << 32).chain((1..1000).map(|i| (i << 40) | i)).collect();
+            keys.sort_unstable();
+            keys
+        };
+        check_implementation(false, &keys(16));
+        check_implementation(true, &keys(17));
     }
 
     #[test]
@@ -435,6 +450,6 @@ mod hashing_tests {
         // such that they don't get used as they are.
         let keys = (0..).map(|i| find_key(i << 14)).filter(|key| key % 32 == 0).take(10_000);
         let map = FzScalarMap::new(keys.map(|key| (key, key)).collect());
-        assert!(matches!(map.map_impl, MapTypes::SpreadHash(map) if !map.has_clumps()));
+        assert!(matches!(map.map_impl, MapTypes::SpreadHash(map) if !map.has_clumps() && !map.has_long_slots()));
     }
 }

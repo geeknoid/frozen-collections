@@ -68,7 +68,7 @@ impl<T> FzScalarSet<T> {
                 ScalarKeyAnalysisResult::SparseRange => SetTypes::Sparse(SparseScalarLookupSet::from_sorted_and_dedupped(entries)),
                 ScalarKeyAnalysisResult::General => {
                     let set = HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map");
-                    if set.has_clumps() {
+                    if set.has_clumps() || set.has_long_slots() {
                         SetTypes::SpreadHash(set.with_other_hasher(SpreadScalarHasher::default()))
                     } else {
                         SetTypes::Hash(set)
@@ -357,6 +357,21 @@ mod hashing_tests {
             let keys: Vec<u64> = (0..500).map(|i| i * step).collect();
             check_implementation(true, &keys);
         }
+
+        // only 8 keys for each slot, but there are no slots with fewer keys
+        let keys: Vec<u64> = (0..512).map(|i| (i << 40) | (i % 64)).collect();
+        check_implementation(true, &keys);
+    }
+
+    #[test]
+    fn spreads_keys_when_a_few_share_a_slot() {
+        let keys = |shared: u64| {
+            let mut keys: Vec<u64> = (0..shared).map(|i| i << 32).chain((1..1000).map(|i| (i << 40) | i)).collect();
+            keys.sort_unstable();
+            keys
+        };
+        check_implementation(false, &keys(16));
+        check_implementation(true, &keys(17));
     }
 
     #[test]

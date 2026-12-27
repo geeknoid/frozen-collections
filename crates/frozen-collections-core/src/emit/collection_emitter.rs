@@ -347,6 +347,9 @@ impl CollectionEmitter {
             ScalarKeyAnalysisResult::General => {
                 if entries.len() < 8 {
                     generator.gen_inline_scan(entries.into())
+                } else if K::TARGET_DEPENDENT_LOW_BITS {
+                    // The index isn't good for anything, but the order of the keys is the same everywhere.
+                    generator.gen_inline_eytzinger_search(entries)
                 } else {
                     // Magic hashing consumes every index bit, so it needs the index computed here on the host to match the
                     // one computed on the target. ScalarHasher only consumes low-order bits, which match even for `isize`.
@@ -1106,7 +1109,7 @@ mod tests {
     }
 
     #[test]
-    fn test_custom_scalars_only_use_magic_hashing_when_target_independent() {
+    fn test_custom_scalars_only_use_hashing_when_target_independent() {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
         struct Offset(isize);
         impl Scalar for Offset {
@@ -1134,8 +1137,11 @@ mod tests {
         }
 
         let offsets = emit(|i| Offset(1 << i));
-        assert!(offsets.contains(":: ScalarHasher"), "{offsets}");
-        assert!(!offsets.contains("InlineScalarMagicHasher"), "{offsets}");
+        assert!(offsets.contains("InlineEytzingerSearchSet"), "{offsets}");
+
+        // only the upper bits depend on the target
+        let numbers = emit(|i| 1_isize << i);
+        assert!(numbers.contains(":: ScalarHasher"), "{numbers}");
 
         let flags = emit(|i| Flag(1 << i));
         assert!(flags.contains("InlineScalarMagicHasher"), "{flags}");

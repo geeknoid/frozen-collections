@@ -5,16 +5,14 @@
 use core::hint::black_box;
 use criterion::{BatchSize, BenchmarkId, Criterion};
 use frozen_collections::emit::{CollectionEmitter, CollectionEntry};
-use syn::parse_quote;
+use syn::{Type, parse_quote};
 
 include!("common/string_keys.rs");
 
 const GROUP: &str = "emitter";
 
-fn emitter() -> CollectionEmitter {
-    CollectionEmitter::new(&parse_quote! { &'static str })
-        .const_keys(true)
-        .const_values(true)
+fn emitter(key_type: &Type) -> CollectionEmitter {
+    CollectionEmitter::new(key_type).const_keys(true).const_values(true)
 }
 
 fn strings(size: usize) -> Vec<CollectionEntry<String>> {
@@ -40,7 +38,9 @@ fn scalars(size: usize) -> Vec<CollectionEntry<u32>> {
 #[bench::n1000(args = (1_000), setup = strings)]
 #[bench::n10000(args = (10_000), setup = strings)]
 fn emit_strings(entries: Vec<CollectionEntry<String>>) -> Result<String, String> {
-    emitter().emit_string_collection(black_box(entries)).map(|code| code.to_string())
+    emitter(&parse_quote! { &'static str })
+        .emit_string_collection(black_box(entries))
+        .map(|code| code.to_string())
 }
 
 #[metabench::benchmark(EMIT_SCALARS, GROUP, "emit_scalar_collection")]
@@ -48,7 +48,9 @@ fn emit_strings(entries: Vec<CollectionEntry<String>>) -> Result<String, String>
 #[bench::n1000(args = (1_000), setup = scalars)]
 #[bench::n10000(args = (10_000), setup = scalars)]
 fn emit_scalars(entries: Vec<CollectionEntry<u32>>) -> Result<String, String> {
-    emitter().emit_scalar_collection(black_box(entries)).map(|code| code.to_string())
+    emitter(&parse_quote! { u32 })
+        .emit_scalar_collection(black_box(entries))
+        .map(|code| code.to_string())
 }
 
 fn criterion_benchmarks(c: &mut Criterion) {

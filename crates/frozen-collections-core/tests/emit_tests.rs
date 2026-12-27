@@ -246,14 +246,6 @@ mod collection_emitter {
     #[test]
     #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn test_perfect_hash_tables_replace_collisions() {
-        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-        struct Offset(u32);
-        impl Scalar for Offset {
-            fn index(&self) -> usize {
-                self.0.index()
-            }
-        }
-
         fn scattered(i: u32) -> u32 {
             i.wrapping_mul(i).wrapping_mul(0x9E37_79B9) >> 1
         }
@@ -284,7 +276,7 @@ mod collection_emitter {
         );
 
         // the layout would depend on the target
-        let offsets = scalars(Offset);
+        let offsets = scalars(|i| isize::try_from(i).unwrap());
         assert!(
             offsets.contains("InlineHashSet ::") && offsets.contains(":: ScalarHasher"),
             "{offsets}"

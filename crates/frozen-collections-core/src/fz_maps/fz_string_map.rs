@@ -209,14 +209,22 @@ where
     }
 }
 
-/// Creates a map using a hasher whose hash codes are as good as random.
+/// Creates a map using a hasher whose hash codes are supposed to be as good as random.
 fn make_large_map<K, V, CM, H>(entries: DeduppedVec<(K, V)>, hasher: H) -> HashMap<K, V, CM, H>
 where
     CM: CollectionMagnitude,
     H: Hasher<K>,
 {
     let num_hash_slots = num_slots_for_random_hash_codes(entries.len());
-    HashMap::from_dedupped_with_num_hash_slots(entries, hasher, num_hash_slots).expect("failed to create hash map")
+    let map = HashMap::from_dedupped_with_num_hash_slots(entries, hasher, num_hash_slots).expect("failed to create hash map");
+
+    // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "looking for the best size also works with good hash codes, it's just slower")]
+    if map.has_clumps() {
+        // the caller's hasher isn't as good as it should be, so look for the size which suits its hash codes best
+        map.with_best_size()
+    } else {
+        map
+    }
 }
 
 /// Creates a small hash map, trying to avoid any collisions.
@@ -1079,6 +1087,40 @@ mod tests {
                     assert_eq!(map.get(key), Some(&i));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn looks_for_a_suitable_size_with_poor_hashers() {
+        /// Turns digits into multiples of 4.
+        #[derive(Clone, Default)]
+        struct DigitsHasher(u64);
+
+        impl BuildHasher for DigitsHasher {
+            type Hasher = Self;
+
+            fn build_hasher(&self) -> Self {
+                self.clone()
+            }
+        }
+
+        impl core::hash::Hasher for DigitsHasher {
+            fn finish(&self) -> u64 {
+                self.0 * 4
+            }
+
+            fn write(&mut self, bytes: &[u8]) {
+                self.0 = bytes.iter().fold(self.0, |number, digit| number * 10 + u64::from(digit - b'0'));
+            }
+
+            fn write_usize(&mut self, _len: usize) {}
+        }
+
+        let entries = (0..1000).map(|i| (format!("{i:05}"), i)).collect();
+        let map = FzStringMap::with_hasher(entries, DigitsHasher::default());
+        assert!(!match_map_types!(&map.map_impl, m => m.has_clumps()));
+        for i in 0..1000 {
+            assert_eq!(map.get(format!("{i:05}").as_str()), Some(&i));
         }
     }
 }

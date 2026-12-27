@@ -5,6 +5,7 @@ use core::hint::black_box;
 use criterion::{BatchSize, BenchmarkId, Criterion};
 use foldhash::fast::FixedState;
 use frozen_collections::{FzHashMap, FzOrderedMap, FzScalarMap, FzStringMap, FzStringSet};
+use std::sync::LazyLock;
 
 include!("common/string_keys.rs");
 
@@ -152,6 +153,12 @@ fn sorted(size: usize) -> Vec<(String, u64)> {
     entries
 }
 
+/// Keys which are borrowed from strings that are never freed, so that only the construction of the map gets measured.
+fn borrowed(size: usize) -> Vec<(&'static str, u64)> {
+    static KEYS: LazyLock<Vec<String>> = LazyLock::new(|| shuffled_keys(100_000));
+    KEYS[..size].iter().map(String::as_str).zip(0..).collect()
+}
+
 fn shuffled_keys(size: usize) -> Vec<String> {
     make_keys(Shape::VariedLengths, size, 1)
 }
@@ -177,13 +184,11 @@ fn text_string_map_sorted(entries: Vec<(String, u64)>) -> FzStringMap<Box<str>, 
 }
 
 #[metabench::benchmark(TEXT_STRING_MAP_BORROWED, GROUP_CONSTRUCT_TEXT, "FzStringMap (borrowed)")]
-#[bench::n1000(args = (1_000), setup = shuffled)]
-#[bench::n10000(args = (10_000), setup = shuffled)]
-#[bench::n100000(args = (100_000), setup = shuffled)]
-fn text_string_map_borrowed(entries: Vec<(String, u64)>) -> (usize, Vec<(String, u64)>) {
-    let borrowed = entries.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-    let map = FzStringMap::with_hasher_for_str(black_box(borrowed), hasher());
-    (black_box(map).len(), entries)
+#[bench::n1000(args = (1_000), setup = borrowed)]
+#[bench::n10000(args = (10_000), setup = borrowed)]
+#[bench::n100000(args = (100_000), setup = borrowed)]
+fn text_string_map_borrowed(entries: Vec<(&'static str, u64)>) -> FzStringMap<&'static str, u64, FixedState> {
+    FzStringMap::with_hasher_for_str(black_box(entries), hasher())
 }
 
 #[metabench::benchmark(TEXT_STRING_SET, GROUP_CONSTRUCT_TEXT, "FzStringSet (shuffled)")]
@@ -248,7 +253,7 @@ fn text_benchmarks(c: &mut Criterion) {
             b.iter_batched(|| sorted(size), text_string_map_sorted, BatchSize::LargeInput);
         });
         let _ = group.bench_function(BenchmarkId::new(TEXT_STRING_MAP_BORROWED.benchmark_name(), &case), |b| {
-            b.iter_batched(|| shuffled(size), text_string_map_borrowed, BatchSize::LargeInput);
+            b.iter_batched(|| borrowed(size), text_string_map_borrowed, BatchSize::LargeInput);
         });
         let _ = group.bench_function(BenchmarkId::new(TEXT_STRING_SET.benchmark_name(), &case), |b| {
             b.iter_batched(|| shuffled_keys(size), text_string_set, BatchSize::LargeInput);

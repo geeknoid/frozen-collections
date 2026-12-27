@@ -13,6 +13,12 @@ pub trait Scalar: Ord + Clone + Copy {
     #[doc(hidden)]
     const TARGET_DEPENDENT_INDEX: bool = true;
 
+    /// Whether even the low bits of [`index`](Self::index) may be different depending on the target's pointer width.
+    ///
+    /// Generated hash tables rely on these bits.
+    #[doc(hidden)]
+    const TARGET_DEPENDENT_LOW_BITS: bool = Self::TARGET_DEPENDENT_INDEX;
+
     /// Returns a value's index into its containing sequence.
     fn index(&self) -> usize;
 }
@@ -38,6 +44,7 @@ macro_rules! impl_signed_scalar {
         $(
             impl Scalar for $t {
                 const TARGET_DEPENDENT_INDEX: bool = $target_dependent;
+                const TARGET_DEPENDENT_LOW_BITS: bool = false;
 
                 #[inline]
                 #[allow(clippy::allow_attributes, clippy::cast_sign_loss, clippy::cast_possible_truncation, trivial_numeric_casts, reason = "macro instantiations vary")]
@@ -70,6 +77,7 @@ macro_rules! impl_signed_nz_scalar {
         $(
             impl Scalar for $t {
                 const TARGET_DEPENDENT_INDEX: bool = $target_dependent;
+                const TARGET_DEPENDENT_LOW_BITS: bool = false;
 
                 #[inline]
                 #[allow(clippy::allow_attributes, clippy::cast_sign_loss, clippy::cast_possible_truncation, trivial_numeric_casts, reason = "macro instantiations vary")]
@@ -107,6 +115,7 @@ mod tests {
     fn only_pointer_sized_signed_types_have_target_dependent_index() {
         const {
             assert!(isize::TARGET_DEPENDENT_INDEX && NonZeroIsize::TARGET_DEPENDENT_INDEX);
+            assert!(!isize::TARGET_DEPENDENT_LOW_BITS && !NonZeroIsize::TARGET_DEPENDENT_LOW_BITS);
             assert!(!usize::TARGET_DEPENDENT_INDEX && !NonZeroUsize::TARGET_DEPENDENT_INDEX);
             assert!(!i32::TARGET_DEPENDENT_INDEX && !NonZeroI32::TARGET_DEPENDENT_INDEX);
         }
