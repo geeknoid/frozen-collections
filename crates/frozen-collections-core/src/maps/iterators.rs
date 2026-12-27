@@ -7,7 +7,11 @@ use core::iter::{FusedIterator, Zip};
 use alloc::boxed::Box;
 
 type SplitIter<'a, K, V> = Zip<core::slice::Iter<'a, K>, core::slice::Iter<'a, V>>;
-type SplitIterMut<'a, K, V> = Zip<core::slice::Iter<'a, K>, core::slice::IterMut<'a, V>>;
+
+// Borrows the keys mutably, even though they are never handed out like that. Otherwise, the iterator would only be `Send` for
+// keys which are `Sync`.
+type SplitIterMut<'a, K, V> = Zip<core::slice::IterMut<'a, K>, core::slice::IterMut<'a, V>>;
+
 type SplitIntoIter<K, V> = Zip<alloc::vec::IntoIter<K>, alloc::vec::IntoIter<V>>;
 
 /// Iterates over either of the layouts used to store a map's entries.
@@ -188,9 +192,9 @@ impl<'a, K, V> IterMut<'a, K, V> {
         }
     }
 
-    pub(crate) fn split(keys: &'a [K], values: &'a mut [V]) -> Self {
+    pub(crate) fn split(keys: &'a mut [K], values: &'a mut [V]) -> Self {
         Self {
-            inner: Inner::Split(keys.iter().zip(values)),
+            inner: Inner::Split(keys.iter_mut().zip(values)),
         }
     }
 }
@@ -199,7 +203,9 @@ impl<'a, K, V> Iterator for IterMut<'a, K, V> {
     type Item = (&'a K, &'a mut V);
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next(|entry| (&entry.0, &mut entry.1))
+        self.inner
+            .next(|entry| (&mut entry.0, &mut entry.1))
+            .map(|(key, value)| (&*key, value))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -210,24 +216,34 @@ impl<'a, K, V> Iterator for IterMut<'a, K, V> {
         self.inner.count()
     }
 
-    fn fold<B, F>(self, init: B, f: F) -> B
+    fn fold<B, F>(self, init: B, mut f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.fold(init, |entry| (&entry.0, &mut entry.1), f)
+        self.inner.fold(
+            init,
+            |entry| (&mut entry.0, &mut entry.1),
+            |acc, (key, value)| f(acc, (&*key, value)),
+        )
     }
 }
 
 impl<K, V> DoubleEndedIterator for IterMut<'_, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.inner.next_back(|entry| (&entry.0, &mut entry.1))
+        self.inner
+            .next_back(|entry| (&mut entry.0, &mut entry.1))
+            .map(|(key, value)| (&*key, value))
     }
 
-    fn rfold<B, F>(self, init: B, f: F) -> B
+    fn rfold<B, F>(self, init: B, mut f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.rfold(init, |entry| (&entry.0, &mut entry.1), f)
+        self.inner.rfold(
+            init,
+            |entry| (&mut entry.0, &mut entry.1),
+            |acc, (key, value)| f(acc, (&*key, value)),
+        )
     }
 }
 
@@ -1411,18 +1427,18 @@ mod tests {
 
     #[test]
     fn split_mutable_iterators() {
-        let keys = ["Alice", "Bob", "Sandy"];
+        let mut keys = ["Alice", "Bob", "Sandy"];
         let mut values = [1, 2, 3];
 
         check_split!(
-            IterMut::split(&keys, &mut values),
+            IterMut::split(&mut keys, &mut values),
             (&"Alice", &mut 1),
             (&"Bob", &mut 2),
             (&"Sandy", &mut 3)
         );
         check_split!(ValuesMut::<&str, _>::split(&mut values), &mut 1, &mut 2, &mut 3);
 
-        for (_, v) in IterMut::split(&keys, &mut values) {
+        for (_, v) in IterMut::split(&mut keys, &mut values) {
             *v += 1;
         }
 

@@ -215,16 +215,20 @@ impl InlineLayout {
     }
 }
 
+/// The most keys for which [`find_inline_layout`] looks for a perfect hash table.
+///
+/// Without additional slots, it gets ever harder to place the last few keys.
+#[cfg(any(feature = "emit", feature = "macros"))]
+pub(crate) const MAX_INLINE_LAYOUT_KEYS: usize = 10_000;
+
 /// Tries a number of seeds, looking for one which allows for a perfect hash table with exactly one slot per key.
 ///
 /// The `hash` function produces the hash code of the key at the given index, for the given seed.
 #[cfg(any(feature = "emit", feature = "macros"))]
 pub(crate) fn find_inline_layout(num_keys: usize, first_seed: u64, hash: impl Fn(u64, usize) -> u64) -> Option<InlineLayout> {
-    // Without additional slots, it gets ever harder to place the last few keys.
-    const MAX_KEYS: usize = 10_000;
     const MAX_SEEDS: u64 = 8;
 
-    if num_keys == 0 || num_keys > MAX_KEYS {
+    if num_keys == 0 || num_keys > MAX_INLINE_LAYOUT_KEYS {
         return None;
     }
 
@@ -373,6 +377,7 @@ fn try_find_pilots(buckets: &Buckets, num_buckets: usize, num_slots: usize, mut 
 }
 
 /// Returns the pilot which sends the hash codes to different slots and evicts as little as possible.
+// #[gamma::skip(parameter.default_shadow, tag = "timeout", reason = "When always starting with the same pilot, buckets keep evicting each other for a very long time")]
 fn find_pilot(buckets: &Buckets, hashes: &[u64], owners: &[u32], slots: &mut Vec<usize>, first_pilot: u8) -> Option<u8> {
     let mut best = None;
     let mut best_cost = usize::MAX;

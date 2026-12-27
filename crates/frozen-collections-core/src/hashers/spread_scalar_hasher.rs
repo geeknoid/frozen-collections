@@ -26,7 +26,8 @@ where
 
 crate::traits::impl_key_eq_using_equivalent!([] SpreadScalarHasher);
 
-#[cfg(test)]
+// `u64` is only a scalar on 64-bit targets
+#[cfg(all(test, target_pointer_width = "64"))]
 mod tests {
     use super::*;
 

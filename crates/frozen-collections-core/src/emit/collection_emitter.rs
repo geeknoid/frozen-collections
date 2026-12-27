@@ -8,7 +8,7 @@ use crate::analyzers::{
 use crate::analyzers::{StringKeyType, analyze_string_key_type};
 use crate::emit::collection_entry::CollectionEntry;
 use crate::emit::generator::{Generator, Output, PerfectLayout};
-use crate::hash_tables::{InlineLayout, find_inline_layout};
+use crate::hash_tables::{InlineLayout, MAX_INLINE_LAYOUT_KEYS, find_inline_layout};
 use crate::hashers::{
     BridgeHasher, BytesHasher, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher, StableState, hash_byte_slice,
 };
@@ -765,7 +765,9 @@ impl StringHashPlan {
             .iter()
             .map(|key| Self::hash(&plan.analysis, plan.positions, plan.seed, key))
             .collect();
-        if has_collisions(&hash_codes, plan.num_hash_slots)
+        // #[gamma::skip(logical.and_remove_left, tag = "equivalent", reason = "find_inline_layout checks the number of keys as well, this just avoids needless work")]
+        if keys.len() <= MAX_INLINE_LAYOUT_KEYS
+            && has_collisions(&hash_codes, plan.num_hash_slots)
             && let Some(plan) = Self::find_perfect_layout(keys, seed)
         {
             return plan;
@@ -905,7 +907,9 @@ mod tests {
     fn test_preflight_valid_static() {
         let emitter = CollectionEmitter::new(&parse_quote! { i32 })
             .symbol_name("SYMBOL")
-            .static_instance(true);
+            .static_instance(true)
+            .const_keys(true)
+            .const_values(true);
         let result = emitter.preflight(10);
         let _ = result.unwrap();
     }
@@ -1567,9 +1571,13 @@ mod tests {
         let set = emitter.emit_hash_collection(entries).unwrap().to_string();
         assert!(set.contains("InlinePerfectHashSet") && set.contains(&literal(seed)), "{set}");
 
-        let (entries, seed) = find(SCALAR_SEED, |seed, key| key.wrapping_mul(seed | 1));
-        let set = emitter.emit_scalar_collection(entries).unwrap().to_string();
-        assert!(set.contains("InlinePerfectHashSet") && set.contains(&literal(seed | 1)), "{set}");
+        // `u64` is only a scalar on 64-bit targets
+        #[cfg(target_pointer_width = "64")]
+        {
+            let (entries, seed) = find(SCALAR_SEED, |seed, key| key.wrapping_mul(seed | 1));
+            let set = emitter.emit_scalar_collection(entries).unwrap().to_string();
+            assert!(set.contains("InlinePerfectHashSet") && set.contains(&literal(seed | 1)), "{set}");
+        }
     }
 
     #[test]
@@ -1782,6 +1790,18 @@ mod tests {
         assert_eq!((plan.analysis, plan.num_hash_slots), (SliceKeyAnalysisResult::General, None));
         assert_eq!(plan.positions, Some(([21, 42, 0, 0], 3, plan.seed | 1)));
         assert!(plan.layout.is_some());
+
+        // one key too many for a perfect layout, and then as many as there can be
+        let gap = "-".repeat(20);
+        let mut keys: Vec<String> = (0..=MAX_INLINE_LAYOUT_KEYS)
+            .map(|i| format!("{:x}{gap}{:x}{gap}{:x}{gap}{:x}", i >> 12, i >> 8 & 15, i >> 4 & 15, i & 15))
+            .collect();
+        let plan = plan_for(&keys, 1);
+        assert_eq!((plan.analysis, plan.num_hash_slots), (SliceKeyAnalysisResult::General, None));
+        assert!(plan.positions.is_some());
+        assert!(plan.layout.is_none());
+        keys.truncate(MAX_INLINE_LAYOUT_KEYS);
+        assert!(plan_for(&keys, 1).layout.is_some());
     }
 
     #[test]

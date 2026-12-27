@@ -236,7 +236,7 @@ macro_rules! split_primary_funcs {
         #[doc = include_str!("../doc_snippets/iter_mut.md")]
         #[must_use]
         pub fn iter_mut(&mut self) -> IterMut<'_, K, V> {
-            IterMut::split(&self.keys, &mut self.values)
+            IterMut::split(&mut self.keys, &mut self.values)
         }
 
         #[must_use]

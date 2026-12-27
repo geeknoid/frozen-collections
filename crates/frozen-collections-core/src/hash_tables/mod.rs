@@ -7,7 +7,7 @@ pub use crate::hash_tables::inline_hash_table_no_collisions::InlineHashTableNoCo
 pub use crate::hash_tables::inline_perfect_hash_table::InlinePerfectHashTable;
 pub(crate) use crate::hash_tables::perfect_hash_table::PerfectHashTable;
 #[cfg(any(feature = "emit", feature = "macros"))]
-pub(crate) use crate::hash_tables::perfect_hash_table::{InlineLayout, find_inline_layout};
+pub(crate) use crate::hash_tables::perfect_hash_table::{InlineLayout, MAX_INLINE_LAYOUT_KEYS, find_inline_layout};
 
 mod decl_macros;
 mod filtered_slot;

@@ -65,10 +65,13 @@ pub(crate) fn find_perfect_hash(num_keys: usize, first_seed: u64, effort: Effort
     let mut seed = first_seed;
     let mut best = None;
 
+    // #[gamma::skip(relational.gt_to_ge, tag = "timeout", reason = "without a limit, the search never ends when no seed works")]
     while remaining_hashes > 0 {
         used.clear_all();
 
         let perfect = (0..num_keys).all(|index| {
+            // #[gamma::skip(stmt.delete_assign, tag = "timeout", reason = "without a limit, the search never ends when no seed works")]
+            // #[gamma::skip(literal.int_decrement, tag = "timeout", reason = "without a limit, the search never ends when no seed works")]
             remaining_hashes = remaining_hashes.saturating_sub(1);
 
             #[expect(clippy::cast_possible_truncation, reason = "Truncation ok on 32 bit systems")]

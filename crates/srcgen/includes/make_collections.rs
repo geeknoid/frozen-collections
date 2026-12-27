@@ -2,6 +2,11 @@ use frozen_collections::emit::{CollectionEmitter, CollectionEntry};
 use proc_macro2::TokenStream;
 use syn::parse_quote;
 
+/// The keys of the generated hash maps, chosen such that they need all 64 bits.
+fn hash_key(i: u32) -> u64 {
+    (u64::from(i) + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+}
+
 #[expect(clippy::unwrap_used, reason = "Build script and test helper panics on emitter failure")]
 fn make_static_collections() -> Vec<TokenStream> {
     let mut v = Vec::new();
@@ -197,6 +202,24 @@ fn make_static_collections() -> Vec<TokenStream> {
         .const_values(true)
         .emit_string_collection(string_entries)
         .unwrap());
+
+    for (name, num_keys) in [("REGULAR_STATIC_HASH_MAP", 40), ("PERFECT_STATIC_HASH_MAP", 400)] {
+        let hash_entries = (0..num_keys)
+            .map(|i| {
+                let key = hash_key(i);
+                CollectionEntry::map_entry(key, parse_quote! { #key }, parse_quote! { #i })
+            })
+            .collect();
+
+        v.push(CollectionEmitter::new(&parse_quote! { u64 })
+            .value_type(&parse_quote! { u32 })
+            .symbol_name(name)
+            .static_instance(true)
+            .const_keys(true)
+            .const_values(true)
+            .emit_hash_collection(hash_entries)
+            .unwrap());
+    }
 
     v
 }

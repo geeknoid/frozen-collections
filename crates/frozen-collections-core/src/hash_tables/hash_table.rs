@@ -189,15 +189,16 @@ where
     ///
     /// This doesn't happen with a decent hash function, even in a table which is completely full.
     pub(crate) fn has_clumps(&self) -> bool {
-        let extra_comparisons: usize = self
+        // this doesn't fit in 32 bits when all the entries of a large collection end up in the same slot
+        let extra_comparisons: u64 = self
             .slots
             .iter()
             .zip(self.slots.iter().skip(1))
-            .map(|(slot, next_slot)| next_slot.first_index() - slot.first_index())
+            .map(|(slot, next_slot)| (next_slot.first_index() - slot.first_index()) as u64)
             .map(|count| count * count.saturating_sub(1) / 2)
             .sum();
 
-        extra_comparisons > self.entries.len()
+        extra_comparisons > self.entries.len() as u64
     }
 
     /// The slots in the form used by inline hash tables.
