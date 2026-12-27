@@ -794,13 +794,17 @@ impl StringHashPlan {
             }
         }
 
-        let hash_codes: Vec<u64> = keys
-            .iter()
-            .map(|key| Self::hash(&plan.analysis, plan.positions, plan.seed, key))
-            .collect();
+        let collides = || {
+            let hash_codes: Vec<u64> = keys
+                .iter()
+                .map(|key| Self::hash(&plan.analysis, plan.positions, plan.seed, key))
+                .collect();
+            has_collisions(&hash_codes, plan.num_hash_slots)
+        };
+
         // #[gamma::skip(logical.and_remove_left, tag = "equivalent", reason = "find_inline_layout checks the number of keys as well, this just avoids needless work")]
         if keys.len() <= MAX_INLINE_LAYOUT_KEYS
-            && has_collisions(&hash_codes, plan.num_hash_slots)
+            && collides()
             && let Some(plan) = Self::find_perfect_layout(keys, seed)
         {
             return plan;
