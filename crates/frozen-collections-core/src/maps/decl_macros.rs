@@ -900,7 +900,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
 
                 // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries: usize = unsafe { (*self.lookup.get_unchecked(index_in_lookup)).into() };
+                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
                     // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
@@ -924,7 +924,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
 
                 // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries: usize = unsafe { (*self.lookup.get_unchecked(index_in_lookup)).into() };
+                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
                     // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
@@ -948,7 +948,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
 
                 // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries: usize = unsafe { (*self.lookup.get_unchecked(index_in_lookup)).into() };
+                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
                     // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
@@ -973,7 +973,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
 
                 // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries: usize = unsafe { (*self.lookup.get_unchecked(index_in_lookup)).into() };
+                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 index_in_entries > 0
             } else {
                 false
@@ -990,7 +990,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
                 let index_in_lookup = index - self.min;
                 // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries: usize = unsafe { (*self.lookup.get_unchecked(index_in_lookup)).into() };
+                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| index_in_entries - 1)
             } else {
                 None

@@ -29,19 +29,11 @@ Open performance research and optimization ideas for `frozen-collections`. Every
   - Rasmus Pagh & Flemming Friche Rodler, *"Cuckoo Hashing"* (Journal of Algorithms, 2004)
   - Bin Fan, Dave G. Andersen, Michael Kaminsky, Michael D. Mitzenmacher, *"Cuckoo Filter: Practically Better Than Bloom"* (CoNEXT 2014): https://arxiv.org/abs/1407.1859
 
-### 3. High-Throughput Static MPHF (`PtrHash` / `PTHash`) for Very Large Tables
-- **Targets:** Large `FzHashMap` / `FzStringMap` (100k–10M+ entries)
-- **Idea:** Traditional MPHFs optimize space at the expense of multi-level bitvector indirection, but `PtrHash` optimizes for raw RAM lookup throughput using uncompressed 8-bit pilots and minimal-indirection remapping (~12–15 ns/lookup single, ~8 ns/lookup streamed, ~2.4–3.0 bits/key). For very large frozen maps where a `HashTable` spills L3 cache, a `PtrHash`-style pilot table stays cache-resident and avoids collision chains altogether.
-- **Trade-offs:** Still requires a key equality check on `entries[idx]` for arbitrary queries (since MPHFs map unknown keys to arbitrary valid indices); only pays off at large `N` where `slots` exceeds L2/L3 cache.
-- **References:**
-  - Ragnar Groot Koerkamp, *"PtrHash: Minimal Perfect Hashing at RAM Throughput"* (2025): https://arxiv.org/abs/2502.15539 / https://github.com/RagnarGrootKoerkamp/ptrhash
-  - Giulio Ermanno Pibiri & Roberto Trani, *"PTHash: Revisiting FCH Minimal Perfect Hashing for Fairly Large Sets"* (WSDM 2021): https://github.com/jermp/pthash
-
 ---
 
 ## String Maps & Sets
 
-### 4. Compile-Time Decision-Tree / Trie-of-Switches Codegen
+### 3. Compile-Time Decision-Tree / Trie-of-Switches Codegen
 - **Targets:** `fz_string_map!`, `fz_string_set!` (small-to-medium compile-time string sets, ~5–128 keys)
 - **Idea:** Instead of emitting a hash table + hasher, emit a specialized Rust `match` tree: switch on `key.len()`, then switch on the first/last/discriminating byte (or 4/8-byte prefix word) until a single candidate remains, then verify `key == CANDIDATE`. Compilers (`rustc`, `clang`, `oxc`, GNU `gperf`) use this to achieve zero data-table memory, zero hashing, and LLVM jump-table / binary-decision-tree lowering.
 - **Trade-offs:** Increases code size (I-cache pressure) for large key sets; best bounded to small/medium compile-time collections and benchmarked against `InlineHashTableNoCollisions` for both `Ir` and I-cache misses.
@@ -54,7 +46,7 @@ Open performance research and optimization ideas for `frozen-collections`. Every
 
 ## Ordered Maps & Sets
 
-### 5. Implicit Static B-Tree (S-Tree / S+ Tree) with Optional SIMD Intra-Node Search
+### 4. Implicit Static B-Tree (S-Tree / S+ Tree) with Optional SIMD Intra-Node Search
 - **Targets:** `FzOrderedMap`, `FzOrderedSet`, `InlineEytzingerSearchMap`
 - **Idea:** Generalize Eytzinger's 1-key-per-node layout to an implicit (pointerless) **B-tree / S-tree** where each node holds `B` keys filling a 64-byte cache line (e.g., 16 `i32`s or 8 `i64`s). Tree height drops by a factor of $\log_2(B + 1)$ (~4× fewer cache misses than Eytzinger on large maps), and for primitive scalar keys, intra-node search can be branchless or SIMD-vectorized (1–2 instructions per level).
 - **Trade-offs:** Most impactful for primitive/small `Ord` keys and medium-to-large ordered collections (256+ entries) where Eytzinger spills L1/L2 cache; arbitrary `Ord` types (like `Record { String, i32 }`) still benefit from reduced tree height if keys are stored compactly.
@@ -62,7 +54,7 @@ Open performance research and optimization ideas for `frozen-collections`. Every
   - Sergey Slotin, *Algorithmica — Static B-Trees (S-Tree and S+ Tree)*: https://en.algorithmica.org/hpc/data-structures/static-b-trees/
   - Paul-Virak Khuong & Pat Morin, *"Array Layouts for Comparison-Based Searching"* (ACM JEA 2017): https://arxiv.org/abs/1509.05053
 
-### 6. Learned Index (PGM-Index / RadixSpline) for Large Static Ordered Scalar Maps
+### 5. Learned Index (PGM-Index / RadixSpline) for Large Static Ordered Scalar Maps
 - **Targets:** Large `FzOrderedMap<K, V>` / `FzScalarMap<K, V>` where `K: Scalar` and `N >= 10_000`
 - **Idea:** Fit a tiny piecewise-linear approximation (PGM-index or RadixSpline) over the sorted scalar keys at build time with bounded error `±ε` (e.g. `ε = 16`). A lookup evaluates 1–2 linear models (1 multiply-add) to jump directly to `[pred - ε, pred + ε]` and finishes with a tiny branchless search inside 1–2 cache lines — replacing `O(log N)` pointer/cache hops with `O(1)` arithmetic + 1 cache line.
 - **Trade-offs:** Only pays off on large ordered numeric datasets (10k–10M+ keys) and requires `Scalar` (numeric) keys rather than arbitrary `Ord`.
@@ -75,7 +67,7 @@ Open performance research and optimization ideas for `frozen-collections`. Every
 
 ## Cross-Cutting Memory Layout & Execution
 
-### 7. Batch / Streaming Lookup API with Software Prefetching (AMAC)
+### 6. Batch / Streaming Lookup API with Software Prefetching (AMAC)
 - **Targets:** New batch query API (e.g. `get_many_batch` / `contains_batch`) across `FzHashMap`, `FzStringMap`, `FzScalarMap`, `FzOrderedMap`
 - **Idea:** Single-key lookups on large tables (> L3 cache) are latency-bound by serial DRAM stalls (~150–200 cycles each). A batch/streaming lookup API pipelines `K` (e.g., 16–32) independent lookups concurrently using software prefetching (Group Prefetching or Asynchronous Memory Access Chaining / AMAC), overlapping DRAM fetches to exploit hardware Memory-Level Parallelism (MLP) for 2×–4× higher throughput.
 - **Trade-offs:** New API surface (only helps callers that have a batch/stream of keys to look up, such as joins, log enrichment, or packet/token classification); no impact on single-key `.get()`.

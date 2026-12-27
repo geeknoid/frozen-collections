@@ -337,8 +337,7 @@ impl Generator {
         let value_type = &self.value_type;
         let len = &self.len;
 
-        let ht = HashTable::<_, LargeCollection>::new(entries, |x| hasher.hash_one(&x.key))
-            .expect("failed to create hash table, which shouldn't happen given LargeCollection");
+        let ht = HashTable::<_, LargeCollection>::new(entries, |x| hasher.hash_one(&x.key)).expect("failed to create hash table");
         let collisions = ht.has_collisions();
         let slots = ht.slots;
         let num_slots = Literal::usize_unsuffixed(slots.len());
@@ -366,9 +365,9 @@ impl Generator {
         } else {
             let slots = slots.iter().map(|s| {
                 if s.is_empty() {
-                    Literal::usize_unsuffixed(0)
+                    Literal::u32_unsuffixed(0)
                 } else {
-                    Literal::usize_unsuffixed(s.min_index + 1)
+                    Literal::u32_unsuffixed(s.min_index + 1)
                 }
             });
 

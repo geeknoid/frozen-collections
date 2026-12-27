@@ -15,6 +15,7 @@
 - Added compile-time magic-multiplier perfect hashing (`InlineScalarMagicHasher`) for structured/aligned sparse scalar sets and non-contiguous byte-position hashing (`InlineBytePositionsHasher`) for mixed-length and scattered-difference compile-time string collections.
 - Devirtualized `FzStringMap` hashers and narrowed collection magnitudes for string maps.
 - Removed the runtime `mask` field from `InlineHashTable` and `InlineHashTableNoCollisions`, deriving it from the `NHS` const generic at compile time.
+- Shrunk `LargeCollection` indices from 8 to 4 bytes, halving the slot tables of `FzHashMap`, `FzHashSet`, and other large hash and sparse scalar collections, which speeds up lookups in collections with roughly 100,000 entries or more.
 - Parameterized `SparseScalarLookupMap` by `CollectionMagnitude` (defaulting to `LargeCollection`).
 - Stored keys and values in separate arrays in `FzOrderedMap` and `InlineEytzingerSearchMap`, so that searches no longer load values into the cache. `InlineEytzingerSearchMap::new_raw` now takes a key array and a value array.
 - Removed `emit` (and target-side `frozen-collections-core/macros`) from default features, gated `const-random` behind `emit`/`macros`, and moved benchmarks and `build.rs` into an internal `benchmarks` workspace crate.

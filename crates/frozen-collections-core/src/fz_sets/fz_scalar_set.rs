@@ -54,7 +54,7 @@ impl<T> FzScalarSet<T> {
     /// Creates a new frozen set.
     #[doc = include_str!("../doc_snippets/duplicate_values.md")]
     #[must_use]
-    #[expect(clippy::missing_panics_doc, reason = "LargeCollection can hold any Vec length")]
+    #[expect(clippy::missing_panics_doc, reason = "Only panics with more than u32::MAX entries")]
     pub fn new(entries: Vec<T>) -> Self
     where
         T: Scalar,

@@ -4,7 +4,7 @@ mod sealed {
     pub trait Sealed {}
     impl Sealed for u8 {}
     impl Sealed for u16 {}
-    impl Sealed for usize {}
+    impl Sealed for u32 {}
 }
 
 /// Controls the magnitude of collection types.
@@ -13,7 +13,7 @@ mod sealed {
 /// the max capacity that the collection can hold.
 ///
 /// This trait is sealed and cannot be implemented outside of this crate.
-pub trait CollectionMagnitude: sealed::Sealed + Copy + PartialEq + TryFrom<usize> + Into<usize> {
+pub trait CollectionMagnitude: sealed::Sealed + Copy + PartialEq + TryFrom<usize> {
     /// The maximum number of entries supported in the collection.
     const MAX_CAPACITY: usize;
 
@@ -23,15 +23,16 @@ pub trait CollectionMagnitude: sealed::Sealed + Copy + PartialEq + TryFrom<usize
 
 /// Converts a [`CollectionMagnitude`] value to `usize` in a const context.
 ///
-/// This is needed because `Into::<usize>::into()` is not a `const fn`,
-/// so it cannot be used in const constructors. This function uses
+/// This is needed because `u32` doesn't implement `Into<usize>`, and because trait
+/// methods can't be used in const constructors. This function uses
 /// `transmute_copy` with `size_of`-based dispatch to handle the three
-/// known magnitude types (`u8`, `u16`, `usize`).
+/// known magnitude types (`u8`, `u16`, `u32`).
 ///
 /// # Panics
 ///
 /// Panics if `CM` is not one of the supported magnitude types
-/// (`u8`, `u16`, or `usize`).
+/// (`u8`, `u16`, or `u32`).
+#[inline]
 #[expect(unsafe_code, reason = "Sealed trait dispatch to convert CM to usize in const context")]
 pub(crate) const fn cm_to_usize<CM: CollectionMagnitude>(val: CM) -> usize {
     match size_of::<CM>() {
@@ -44,9 +45,9 @@ pub(crate) const fn cm_to_usize<CM: CollectionMagnitude>(val: CM) -> usize {
             unsafe { core::mem::transmute_copy::<CM, u16>(&val) as usize }
         }
         _ => {
-            assert!(size_of::<CM>() == size_of::<usize>(), "unsupported CollectionMagnitude type");
-            // SAFETY: CM is usize (LargeCollection), same size as usize
-            unsafe { core::mem::transmute_copy::<CM, usize>(&val) }
+            assert!(size_of::<CM>() == 4, "unsupported CollectionMagnitude type");
+            // SAFETY: CM is u32 (LargeCollection), which is 4 bytes
+            unsafe { core::mem::transmute_copy::<CM, u32>(&val) as usize }
         }
     }
 }
@@ -67,11 +68,11 @@ impl CollectionMagnitude for MediumCollection {
     const ZERO: Self = 0;
 }
 
-/// A large collection that can hold up to [`usize::MAX`] entries.
-pub type LargeCollection = usize;
+/// A large collection that can hold up to 4,294,967,295 entries.
+pub type LargeCollection = u32;
 
 impl CollectionMagnitude for LargeCollection {
-    const MAX_CAPACITY: Self = Self::MAX;
+    const MAX_CAPACITY: usize = Self::MAX as usize;
     const ZERO: Self = 0;
 }
 
@@ -95,8 +96,8 @@ mod tests {
 
     #[test]
     fn cm_to_usize_large_collection() {
-        assert_eq!(cm_to_usize(0usize), 0);
-        assert_eq!(cm_to_usize(123_456_usize), 123_456);
-        assert_eq!(cm_to_usize(usize::MAX), usize::MAX);
+        assert_eq!(cm_to_usize(0u32), 0);
+        assert_eq!(cm_to_usize(123_456_u32), 123_456);
+        assert_eq!(cm_to_usize(u32::MAX), 4_294_967_295);
     }
 }

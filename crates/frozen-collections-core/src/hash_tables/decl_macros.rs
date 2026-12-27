@@ -10,8 +10,8 @@ macro_rules! hash_table_funcs {
 
             // SAFETY: The hash slot index is guaranteed to be within bounds because of the masking above
             let hash_slot = unsafe { self.slots.get_unchecked(hash_slot_index) };
-            let min: usize = hash_slot.min_index.into();
-            let max: usize = hash_slot.max_index.into();
+            let min = crate::traits::cm_to_usize(hash_slot.min_index);
+            let max = crate::traits::cm_to_usize(hash_slot.max_index);
 
             // SAFETY: The range is guaranteed to be within bounds by construction
             let entries = unsafe { self.entries.get_unchecked(min..max) };
@@ -32,8 +32,8 @@ macro_rules! hash_table_funcs {
 
             // SAFETY: The hash slot index is guaranteed to be within bounds because of the masking above
             let hash_slot = unsafe { self.slots.get_unchecked(hash_slot_index) };
-            let min: usize = hash_slot.min_index.into();
-            let max: usize = hash_slot.max_index.into();
+            let min = crate::traits::cm_to_usize(hash_slot.min_index);
+            let max = crate::traits::cm_to_usize(hash_slot.max_index);
 
             // SAFETY: The range is guaranteed to be within bounds by construction
             let entries = unsafe { self.entries.get_unchecked(min..max) };
@@ -54,8 +54,8 @@ macro_rules! hash_table_funcs {
 
             // SAFETY: The hash slot index is guaranteed to be within bounds because of the masking above
             let hash_slot = unsafe { self.slots.get_unchecked(hash_slot_index) };
-            let min: usize = hash_slot.min_index.into();
-            let max: usize = hash_slot.max_index.into();
+            let min = crate::traits::cm_to_usize(hash_slot.min_index);
+            let max = crate::traits::cm_to_usize(hash_slot.max_index);
 
             // SAFETY: The range is guaranteed to be within bounds by construction
             let entries = unsafe { self.entries.get_unchecked_mut(min..max) };
@@ -76,8 +76,8 @@ macro_rules! hash_table_funcs {
 
             // SAFETY: The hash slot index is guaranteed to be within bounds because of the masking above
             let hash_slot = unsafe { self.slots.get_unchecked(hash_slot_index) };
-            let min: usize = hash_slot.min_index.into();
-            let max: usize = hash_slot.max_index.into();
+            let min = crate::traits::cm_to_usize(hash_slot.min_index);
+            let max = crate::traits::cm_to_usize(hash_slot.max_index);
 
             // SAFETY: The range is guaranteed to be within bounds by construction
             let entries = unsafe { self.entries.get_unchecked(min..max) };

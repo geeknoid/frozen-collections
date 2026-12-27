@@ -102,8 +102,8 @@ where
     #[cfg(any(feature = "emit", feature = "macros"))]
     pub(crate) fn has_collisions(&self) -> bool {
         self.slots.iter().any(|slot| {
-            let min: usize = slot.min_index.into();
-            let max: usize = slot.max_index.into();
+            let min = crate::traits::cm_to_usize(slot.min_index);
+            let max = crate::traits::cm_to_usize(slot.max_index);
             max - min > 1
         })
     }

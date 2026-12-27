@@ -63,10 +63,7 @@ where
     /// Creates a frozen map which uses the given hash builder to hash keys.
     #[doc = include_str!("../doc_snippets/duplicate_keys.md")]
     #[must_use]
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "Guaranteed not to panic because the map is a LargeCollection"
-    )]
+    #[expect(clippy::missing_panics_doc, reason = "Only panics with more than u32::MAX entries")]
     pub fn with_hasher(entries: Vec<(K, V)>, bh: BH) -> Self
     where
         K: Eq + Hash,
