@@ -2,6 +2,7 @@
 
 use crate::traits::{Hasher, KeyEq, StrBytesHasher};
 use crate::utils::ranged_eq;
+use core::borrow::Borrow;
 use equivalent::Equivalent;
 
 /// Wraps a string hasher to record that all the keys in a collection have a length within `MIN..=MAX` bytes.
@@ -43,14 +44,16 @@ where
     }
 }
 
+// With `Borrow`, strings are always equivalent to stored keys which have the same bytes. Without it, stored keys could decide
+// for themselves how they compare with strings.
 impl<K, const MIN: usize, const MAX: usize, H> KeyEq<str, K> for KeyLengthRange<MIN, MAX, H>
 where
-    K: AsRef<str>,
+    K: Borrow<str>,
     H: Hasher<str>,
 {
     #[inline]
     fn key_eq(&self, lookup: &str, stored: &K) -> bool {
-        ranged_eq::<MIN, MAX>(lookup.as_bytes(), stored.as_ref().as_bytes())
+        ranged_eq::<MIN, MAX>(lookup.as_bytes(), stored.borrow().as_bytes())
     }
 }
 

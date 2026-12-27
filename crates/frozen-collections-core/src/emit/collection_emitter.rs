@@ -458,11 +458,18 @@ impl CollectionEmitter {
             }
         };
 
+        // when the macros infer the type of string keys, they always end up with `&str`
+        #[cfg(feature = "macros")]
+        let inferred_key_type = self.inferred_key_type;
+        #[cfg(not(feature = "macros"))]
+        let inferred_key_type = false;
+
         let key_lengths = || entries.iter().map(|x| x.key.len());
         generator.key_length_range = key_lengths()
             .min()
             .zip(key_lengths().max())
-            .filter(|&(min, max)| RangedEq::select(min, max).is_some());
+            .filter(|&(min, max)| RangedEq::select(min, max).is_some())
+            .filter(|_| inferred_key_type || is_string_type(&generator.key_type));
 
         let output = if entries.len() < 4 {
             generator.gen_inline_scan(entries)
@@ -702,6 +709,21 @@ impl CollectionEmitter {
         } else {
             ctor
         }
+    }
+}
+
+/// Returns whether this is a type which is known to compare like a string.
+///
+/// Other types may have their own idea of what makes them equivalent to a string.
+fn is_string_type(ty: &Type) -> bool {
+    match ty {
+        Type::Reference(reference) => matches!(&*reference.elem, Type::Path(path) if path.path.is_ident("str")),
+        Type::Path(path) => path
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "String" || segment.ident == "CompactString" || *segment == parse_quote!(Box<str>)),
+        _ => false,
     }
 }
 
@@ -1848,20 +1870,38 @@ mod tests {
 
     #[test]
     fn test_emit_string_collection_key_length_range() {
-        fn emit(keys: [&str; 4]) -> String {
+        fn emit_with(emitter: CollectionEmitter, keys: [&str; 4]) -> String {
             let entries = keys
                 .iter()
                 .map(|k| CollectionEntry::set_entry((*k).to_string(), parse_quote!(#k)))
                 .collect();
-            CollectionEmitter::new(&parse_quote! { &'static str })
-                .const_keys(true)
-                .emit_string_collection(entries)
-                .unwrap()
-                .to_string()
+            emitter.const_keys(true).emit_string_collection(entries).unwrap().to_string()
         }
+
+        let emit = |keys| emit_with(CollectionEmitter::new(&parse_quote! { &'static str }), keys);
 
         assert!(emit(["alphabet", "bravo", "charlie", "delta"]).contains("KeyLengthRange :: < 5 , 8 ,"));
         assert!(emit(["alpha", "bravo", "crane", "delta"]).contains("KeyLengthRange :: < 5 , 5 ,"));
         assert!(!emit(["a", "bravo", "charlie", "deltas"]).contains("KeyLengthRange"));
+
+        // only types which are known to compare like strings can use this
+        let keys = ["alpha", "bravo", "crane", "delta"];
+        #[cfg(feature = "macros")]
+        assert!(emit_with(CollectionEmitter::new_with_inferred_key_type(), keys).contains("KeyLengthRange"));
+        let types: [(Type, bool); 9] = [
+            (parse_quote!(&str), true),
+            (parse_quote!(String), true),
+            (parse_quote!(std::string::String), true),
+            (parse_quote!(Box<str>), true),
+            (parse_quote!(::frozen_collections::CompactString), true),
+            (parse_quote!(MyKey), false),
+            (parse_quote!(Box<MyKey>), false),
+            (parse_quote!(&'static MyKey), false),
+            (parse_quote!((String, String)), false),
+        ];
+        for (ty, expected) in types {
+            let set = emit_with(CollectionEmitter::new(&ty), keys);
+            assert_eq!(set.contains("KeyLengthRange"), expected, "{set}");
+        }
     }
 }

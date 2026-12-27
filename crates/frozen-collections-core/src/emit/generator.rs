@@ -24,7 +24,7 @@ pub(super) enum FzStringCtor {
 
 #[derive(Debug)]
 pub(super) struct Generator {
-    key_type: Type,
+    pub(super) key_type: Type,
     value_type: Type,
     len: TokenStream,
     gen_set: bool,
