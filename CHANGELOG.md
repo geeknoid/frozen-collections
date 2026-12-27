@@ -16,7 +16,7 @@
 - Devirtualized `FzStringMap` hashers and narrowed collection magnitudes for string maps.
 - Removed the runtime `mask` field from `InlineHashTable` and `InlineHashTableNoCollisions`, deriving it from the `NHS` const generic at compile time.
 - Made `fz_string_map!` and `fz_string_set!` search for a hash seed that avoids all collisions for collections of up to 256 keys, instead of settling for the first seed, which makes most lookups in these collections substantially faster.
-- Made `fz_hash_map!`, `fz_hash_set!`, and the matching emitters search for a hash seed that avoids all collisions for collections of up to 256 keys.
+- Made `CollectionEmitter::emit_hash_collection` search for a hash seed that avoids all collisions for collections of up to 256 keys.
 - Made the string, scalar, and hash macros and emitters use an inline perfect hash table (`InlinePerfectHashTable`, `InlinePerfectHashMap`, and `InlinePerfectHashSet`) for collections of up to 10,000 keys that would otherwise have hash collisions. This makes most lookups substantially faster and tables smaller, in exchange for slightly slower lookups when each one depends on the result of the previous one. The iteration order of these collections changes as a result.
 - Made `FzStringMap` and `FzStringSet` look for a way to avoid all hash collisions for collections of 20 to 255 keys, which makes most lookups in these collections faster in exchange for slightly slower construction.
 - Added inline word-sized key comparisons to `fz_string_map!` and `fz_string_set!` collections whose key lengths all fit within `2..=4`, `4..=8`, `8..=16`, or `16..=32` bytes, or are all the same up to 32 bytes, which avoids a `memcmp` call on most successful lookups.
@@ -36,6 +36,7 @@
 
 - Rejected non-default visibility in `CollectionEmitter` when `static_instance(false)` is set instead of silently ignoring it.
 - Fixed wrong lookup results and panics in scalar collections holding custom `Scalar` types whose `Ord` order differs from their index order.
+- Fixed lookups in generated collections that failed to find most keys when compiling on a 64-bit machine for most 32-bit targets, such as `wasm32-unknown-unknown`. This affected string keys in all macros and emitters, as well as `CollectionEmitter::emit_hash_collection`.
 - Fixed very slow lookups in `FzScalarMap` and `FzScalarSet` for integers whose low bits hardly vary, such as page addresses, timestamps at regular intervals, or identifiers stored in the upper bits.
 - Fixed soundness, serialization, macro deduplication, `no_std`, and benchmark probe-generation bugs.
 

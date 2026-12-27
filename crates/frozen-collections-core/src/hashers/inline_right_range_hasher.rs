@@ -1,15 +1,15 @@
 //! Implementation of inline right range hasher.
 
+use crate::hashers::StableState;
 use crate::traits::{Hasher, StrBytesHasher};
 use crate::utils::cold;
 use core::hash::BuildHasher;
-use foldhash::fast::FixedState;
 
 /// Hashes a portion of a right-aligned slice.
 ///
 #[doc = include_str!("../doc_snippets/private_api_warning.md")]
 #[derive(Clone, Debug)]
-pub struct InlineRightRangeHasher<const RANGE_START: usize, const RANGE_END: usize, BH = FixedState> {
+pub struct InlineRightRangeHasher<const RANGE_START: usize, const RANGE_END: usize, BH = StableState> {
     bh: BH,
 }
 
@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn test_right_range_hasher_hash_slice() {
-        let hasher = InlineRightRangeHasher::<1, 3>::new(FixedState::default());
+        let hasher = InlineRightRangeHasher::<1, 3>::new(StableState::default());
         assert_eq!(
             hasher.hash_one(vec![1u8, 2, 3, 4].as_slice()),
             crate::hashers::hash_byte_slice(&hasher.bh, &[2, 3])
@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn test_right_range_hasher_hash_string() {
-        let hasher = InlineRightRangeHasher::<3, 5>::new(FixedState::default());
+        let hasher = InlineRightRangeHasher::<3, 5>::new(StableState::default());
         assert_eq!(
             hasher.hash_one(&"abcdef".to_string()),
             crate::hashers::hash_byte_slice(&hasher.bh, b"bc")
@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn test_right_range_hasher_hash_str_ref() {
-        let hasher = InlineRightRangeHasher::<1, 3>::new(FixedState::default());
+        let hasher = InlineRightRangeHasher::<1, 3>::new(StableState::default());
         assert_eq!(hasher.hash_one(&"abcd"), crate::hashers::hash_byte_slice(&hasher.bh, b"bc"));
         assert_eq!(
             hasher.hash_one(&"abcdefghijklmn"),
@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn test_right_range_hasher_hash_str() {
-        let hasher = InlineRightRangeHasher::<1, 3>::new(FixedState::default());
+        let hasher = InlineRightRangeHasher::<1, 3>::new(StableState::default());
         assert_eq!(hasher.hash_one("abcd"), crate::hashers::hash_byte_slice(&hasher.bh, b"bc"));
         assert_eq!(hasher.hash_one("abc"), crate::hashers::hash_byte_slice(&hasher.bh, b"ab"));
         assert_eq!(
@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn test_right_range_hasher_multibyte_utf8() {
-        let hasher = InlineRightRangeHasher::<1, 3>::new(FixedState::default());
+        let hasher = InlineRightRangeHasher::<1, 3>::new(StableState::default());
         let key = "🦀a";
         let bytes = key.as_bytes();
         let expected = &bytes[bytes.len() - 3..bytes.len() - 1];

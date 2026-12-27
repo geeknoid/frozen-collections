@@ -1186,18 +1186,13 @@ pub mod inline_sets {
 pub mod hashers {
     pub use frozen_collections_core::hashers::{
         BridgeHasher, BytesHasher, InlineBytePositionsHasher, InlineLeftRangeHasher, InlineRightRangeHasher, InlineScalarMagicHasher,
-        KeyLengthRange, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher,
+        KeyLengthRange, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher, StableState,
     };
 }
 
 #[doc(hidden)]
 pub mod hash_tables {
     pub use frozen_collections_core::hash_tables::{HashTableSlot, InlineHashTable, InlineHashTableNoCollisions, InlinePerfectHashTable};
-}
-
-#[doc(hidden)]
-pub mod foldhash {
-    pub use foldhash::fast::FixedState;
 }
 
 pub use frozen_collections_core::DefaultBuildHasher;
