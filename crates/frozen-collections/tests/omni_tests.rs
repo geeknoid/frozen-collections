@@ -618,18 +618,7 @@ fn string_type_serialization() {
 
 #[test]
 fn eytzinger_search() {
-    let mut m = InlineEytzingerSearchMap::<i32, (), 10>::new_raw([
-        (7, ()),
-        (4, ()),
-        (9, ()),
-        (2, ()),
-        (6, ()),
-        (8, ()),
-        (10, ()),
-        (1, ()),
-        (3, ()),
-        (5, ()),
-    ]);
+    let mut m = InlineEytzingerSearchMap::<i32, (), 10>::new_raw([7, 4, 9, 2, 6, 8, 10, 1, 3, 5], [(); 10]);
     let map_reference = HashbrownMap::<i32, ()>::from_iter(m.clone());
     let map_other = HashbrownMap::<i32, ()>::from_iter(m.clone());
 

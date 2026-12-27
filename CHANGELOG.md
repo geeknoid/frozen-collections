@@ -16,6 +16,7 @@
 - Devirtualized `FzStringMap` hashers and narrowed collection magnitudes for string maps.
 - Removed the runtime `mask` field from `InlineHashTable` and `InlineHashTableNoCollisions`, deriving it from the `NHS` const generic at compile time.
 - Parameterized `SparseScalarLookupMap` by `CollectionMagnitude` (defaulting to `LargeCollection`).
+- Stored keys and values in separate arrays in `FzOrderedMap` and `InlineEytzingerSearchMap`, so that searches no longer load values into the cache. `InlineEytzingerSearchMap::new_raw` now takes a key array and a value array.
 - Removed `emit` (and target-side `frozen-collections-core/macros`) from default features, gated `const-random` behind `emit`/`macros`, and moved benchmarks and `build.rs` into an internal `benchmarks` workspace crate.
 - Reorganized all workspace crates under `crates/`.
 - Bumped MSRV to 1.95.0 and updated all tool and crate dependencies.

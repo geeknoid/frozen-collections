@@ -1,9 +1,9 @@
 //! Implementation of eytzinger search map.
 
 use crate::maps::decl_macros::{
-    common_primary_funcs, debug_trait_funcs, eytzinger_search_primary_funcs, get_disjoint_mut_funcs, index_trait_funcs,
-    into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs,
-    map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
+    debug_trait_funcs, eytzinger_search_primary_funcs, get_disjoint_mut_funcs, index_trait_funcs, into_iterator_trait_funcs,
+    into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs,
+    map_query_trait_funcs, partial_eq_trait_funcs, split_primary_funcs,
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
 use crate::traits::{Len, Map, MapExtras, MapIteration, MapQuery};
@@ -30,7 +30,11 @@ use {
 ///
 #[derive(Clone)]
 pub struct EytzingerSearchMap<K, V> {
-    entries: Box<[(K, V)]>,
+    // Keys and values are kept apart so that searching only pulls keys into the cache.
+    keys: Box<[K]>,
+
+    // Always has the same length as `keys`, with the value for `keys[i]` at `values[i]`.
+    values: Box<[V]>,
 }
 
 impl<K, V> EytzingerSearchMap<K, V> {
@@ -49,18 +53,23 @@ impl<K, V> EytzingerSearchMap<K, V> {
     pub(crate) fn from_sorted_and_dedupped(entries: SortedAndDeduppedVec<(K, V)>) -> Self {
         let mut entries = entries.into_vec();
         eytzinger_layout(&mut entries);
+        let (keys, values): (Vec<K>, Vec<V>) = entries.into_iter().unzip();
         Self {
-            entries: entries.into_boxed_slice(),
+            keys: keys.into_boxed_slice(),
+            values: values.into_boxed_slice(),
         }
     }
 
     eytzinger_search_primary_funcs!();
-    common_primary_funcs!(non_const_len, entries);
+    split_primary_funcs!(non_const_len);
 }
 
 impl<K, V> Default for EytzingerSearchMap<K, V> {
     fn default() -> Self {
-        Self { entries: Box::default() }
+        Self {
+            keys: Box::default(),
+            values: Box::default(),
+        }
     }
 }
 

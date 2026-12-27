@@ -1,19 +1,118 @@
 //! Implementation of iterators.
 
 use core::fmt::{Debug, Formatter};
-use core::iter::FusedIterator;
+use core::iter::{FusedIterator, Zip};
 
 #[cfg(not(feature = "std"))]
 use alloc::boxed::Box;
 
+type SplitIter<'a, K, V> = Zip<core::slice::Iter<'a, K>, core::slice::Iter<'a, V>>;
+type SplitIterMut<'a, K, V> = Zip<core::slice::Iter<'a, K>, core::slice::IterMut<'a, V>>;
+type SplitIntoIter<K, V> = Zip<alloc::vec::IntoIter<K>, alloc::vec::IntoIter<V>>;
+
+/// Iterates over either of the layouts used to store a map's entries.
+///
+/// The `map` functions turn a pair into the kind of item that `S` produces.
+#[derive(Clone)]
+enum Inner<P, S> {
+    /// Keys and values are stored together, as a slice of pairs.
+    Pairs(P),
+
+    /// Keys and values are stored in two parallel slices.
+    Split(S),
+}
+
+impl<P, S> Inner<P, S>
+where
+    P: DoubleEndedIterator + ExactSizeIterator,
+    S: DoubleEndedIterator + ExactSizeIterator,
+{
+    #[inline]
+    fn next(&mut self, map: impl FnOnce(P::Item) -> S::Item) -> Option<S::Item> {
+        match self {
+            Self::Pairs(iter) => iter.next().map(map),
+            Self::Split(iter) => iter.next(),
+        }
+    }
+
+    #[inline]
+    fn next_back(&mut self, map: impl FnOnce(P::Item) -> S::Item) -> Option<S::Item> {
+        match self {
+            Self::Pairs(iter) => iter.next_back().map(map),
+            Self::Split(iter) => iter.next_back(),
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            Self::Pairs(iter) => iter.size_hint(),
+            Self::Split(iter) => iter.size_hint(),
+        }
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        match self {
+            Self::Pairs(iter) => iter.len(),
+            Self::Split(iter) => iter.len(),
+        }
+    }
+
+    #[inline]
+    fn count(self) -> usize {
+        match self {
+            Self::Pairs(iter) => iter.count(),
+            Self::Split(iter) => iter.count(),
+        }
+    }
+
+    #[inline]
+    fn fold<B>(self, init: B, mut map: impl FnMut(P::Item) -> S::Item, mut f: impl FnMut(B, S::Item) -> B) -> B {
+        match self {
+            Self::Pairs(iter) => iter.fold(init, |acc, entry| f(acc, map(entry))),
+            Self::Split(iter) => iter.fold(init, f),
+        }
+    }
+
+    #[inline]
+    fn rfold<B>(self, init: B, mut map: impl FnMut(P::Item) -> S::Item, mut f: impl FnMut(B, S::Item) -> B) -> B {
+        match self {
+            Self::Pairs(iter) => iter.rfold(init, |acc, entry| f(acc, map(entry))),
+            Self::Split(iter) => iter.rfold(init, f),
+        }
+    }
+}
+
+impl<P, S> Debug for Inner<P, S>
+where
+    P: Debug,
+    S: Debug,
+{
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Pairs(iter) => iter.fmt(f),
+            Self::Split(iter) => iter.fmt(f),
+        }
+    }
+}
+
 /// An iterator over the entries of a map.
 pub struct Iter<'a, K, V> {
-    inner: core::slice::Iter<'a, (K, V)>,
+    inner: Inner<core::slice::Iter<'a, (K, V)>, SplitIter<'a, K, V>>,
 }
 
 impl<'a, K, V> Iter<'a, K, V> {
     pub(crate) fn new(entries: &'a [(K, V)]) -> Self {
-        Self { inner: entries.iter() }
+        Self {
+            inner: Inner::Pairs(entries.iter()),
+        }
+    }
+
+    pub(crate) fn split(keys: &'a [K], values: &'a [V]) -> Self {
+        Self {
+            inner: Inner::Split(keys.iter().zip(values)),
+        }
     }
 }
 
@@ -21,7 +120,7 @@ impl<'a, K, V> Iterator for Iter<'a, K, V> {
     type Item = (&'a K, &'a V);
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|entry| (&entry.0, &entry.1))
+        self.inner.next(|entry| (&entry.0, &entry.1))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -32,24 +131,24 @@ impl<'a, K, V> Iterator for Iter<'a, K, V> {
         self.inner.count()
     }
 
-    fn fold<B, F>(self, init: B, mut f: F) -> B
+    fn fold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.fold(init, |acc, (k, v)| f(acc, (k, v)))
+        self.inner.fold(init, |entry| (&entry.0, &entry.1), f)
     }
 }
 
 impl<K, V> DoubleEndedIterator for Iter<'_, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.inner.next_back().map(|entry| (&entry.0, &entry.1))
+        self.inner.next_back(|entry| (&entry.0, &entry.1))
     }
 
-    fn rfold<B, F>(self, init: B, mut f: F) -> B
+    fn rfold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.rfold(init, |acc, (k, v)| f(acc, (k, v)))
+        self.inner.rfold(init, |entry| (&entry.0, &entry.1), f)
     }
 }
 
@@ -79,12 +178,20 @@ where
 
 /// An iterator over the entries of a map providing mutable values.
 pub struct IterMut<'a, K, V> {
-    inner: core::slice::IterMut<'a, (K, V)>,
+    inner: Inner<core::slice::IterMut<'a, (K, V)>, SplitIterMut<'a, K, V>>,
 }
 
 impl<'a, K, V> IterMut<'a, K, V> {
     pub(crate) fn new(entries: &'a mut [(K, V)]) -> Self {
-        Self { inner: entries.iter_mut() }
+        Self {
+            inner: Inner::Pairs(entries.iter_mut()),
+        }
+    }
+
+    pub(crate) fn split(keys: &'a [K], values: &'a mut [V]) -> Self {
+        Self {
+            inner: Inner::Split(keys.iter().zip(values)),
+        }
     }
 }
 
@@ -92,7 +199,7 @@ impl<'a, K, V> Iterator for IterMut<'a, K, V> {
     type Item = (&'a K, &'a mut V);
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|entry| (&entry.0, &mut entry.1))
+        self.inner.next(|entry| (&entry.0, &mut entry.1))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -103,24 +210,24 @@ impl<'a, K, V> Iterator for IterMut<'a, K, V> {
         self.inner.count()
     }
 
-    fn fold<B, F>(self, init: B, mut f: F) -> B
+    fn fold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.fold(init, |acc, (k, v)| f(acc, (k, v)))
+        self.inner.fold(init, |entry| (&entry.0, &mut entry.1), f)
     }
 }
 
 impl<K, V> DoubleEndedIterator for IterMut<'_, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.inner.next_back().map(|entry| (&entry.0, &mut entry.1))
+        self.inner.next_back(|entry| (&entry.0, &mut entry.1))
     }
 
-    fn rfold<B, F>(self, init: B, mut f: F) -> B
+    fn rfold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.rfold(init, |acc, (k, v)| f(acc, (k, v)))
+        self.inner.rfold(init, |entry| (&entry.0, &mut entry.1), f)
     }
 }
 
@@ -144,13 +251,21 @@ where
 
 /// An iterator over the keys of a map.
 pub struct Keys<'a, K, V> {
-    inner: Iter<'a, K, V>,
+    inner: Inner<core::slice::Iter<'a, (K, V)>, core::slice::Iter<'a, K>>,
 }
 
 impl<'a, K, V> Keys<'a, K, V> {
     #[must_use]
     pub(crate) fn new(entries: &'a [(K, V)]) -> Self {
-        Self { inner: Iter::new(entries) }
+        Self {
+            inner: Inner::Pairs(entries.iter()),
+        }
+    }
+
+    pub(crate) fn split(keys: &'a [K]) -> Self {
+        Self {
+            inner: Inner::Split(keys.iter()),
+        }
     }
 }
 
@@ -158,7 +273,7 @@ impl<'a, K, V> Iterator for Keys<'a, K, V> {
     type Item = &'a K;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|x| x.0)
+        self.inner.next(|entry| &entry.0)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -169,24 +284,24 @@ impl<'a, K, V> Iterator for Keys<'a, K, V> {
         self.inner.count()
     }
 
-    fn fold<B, F>(self, init: B, mut f: F) -> B
+    fn fold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.fold(init, |acc, (k, _)| f(acc, k))
+        self.inner.fold(init, |entry| &entry.0, f)
     }
 }
 
 impl<K, V> DoubleEndedIterator for Keys<'_, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.inner.next_back().map(|x| x.0)
+        self.inner.next_back(|entry| &entry.0)
     }
 
-    fn rfold<B, F>(self, init: B, mut f: F) -> B
+    fn rfold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.rfold(init, |acc, (k, _)| f(acc, k))
+        self.inner.rfold(init, |entry| &entry.0, f)
     }
 }
 
@@ -215,13 +330,21 @@ where
 
 /// An iterator over the values of a map.
 pub struct Values<'a, K, V> {
-    inner: Iter<'a, K, V>,
+    inner: Inner<core::slice::Iter<'a, (K, V)>, core::slice::Iter<'a, V>>,
 }
 
 impl<'a, K, V> Values<'a, K, V> {
     #[must_use]
     pub(crate) fn new(entries: &'a [(K, V)]) -> Self {
-        Self { inner: Iter::new(entries) }
+        Self {
+            inner: Inner::Pairs(entries.iter()),
+        }
+    }
+
+    pub(crate) fn split(values: &'a [V]) -> Self {
+        Self {
+            inner: Inner::Split(values.iter()),
+        }
     }
 }
 
@@ -229,7 +352,7 @@ impl<'a, K, V> Iterator for Values<'a, K, V> {
     type Item = &'a V;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|x| x.1)
+        self.inner.next(|entry| &entry.1)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -240,24 +363,24 @@ impl<'a, K, V> Iterator for Values<'a, K, V> {
         self.inner.count()
     }
 
-    fn fold<B, F>(self, init: B, mut f: F) -> B
+    fn fold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.fold(init, |acc, (_, v)| f(acc, v))
+        self.inner.fold(init, |entry| &entry.1, f)
     }
 }
 
 impl<K, V> DoubleEndedIterator for Values<'_, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.inner.next_back().map(|x| x.1)
+        self.inner.next_back(|entry| &entry.1)
     }
 
-    fn rfold<B, F>(self, init: B, mut f: F) -> B
+    fn rfold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.rfold(init, |acc, (_, v)| f(acc, v))
+        self.inner.rfold(init, |entry| &entry.1, f)
     }
 }
 
@@ -286,13 +409,19 @@ where
 
 /// An iterator over the mutable values of a map.
 pub struct ValuesMut<'a, K, V> {
-    inner: IterMut<'a, K, V>,
+    inner: Inner<core::slice::IterMut<'a, (K, V)>, core::slice::IterMut<'a, V>>,
 }
 
 impl<'a, K, V> ValuesMut<'a, K, V> {
     pub(crate) fn new(entries: &'a mut [(K, V)]) -> Self {
         Self {
-            inner: IterMut::new(entries),
+            inner: Inner::Pairs(entries.iter_mut()),
+        }
+    }
+
+    pub(crate) fn split(values: &'a mut [V]) -> Self {
+        Self {
+            inner: Inner::Split(values.iter_mut()),
         }
     }
 }
@@ -301,7 +430,7 @@ impl<'a, K, V> Iterator for ValuesMut<'a, K, V> {
     type Item = &'a mut V;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|entry| entry.1)
+        self.inner.next(|entry| &mut entry.1)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -312,24 +441,24 @@ impl<'a, K, V> Iterator for ValuesMut<'a, K, V> {
         self.inner.count()
     }
 
-    fn fold<B, F>(self, init: B, mut f: F) -> B
+    fn fold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.fold(init, |acc, (_, v)| f(acc, v))
+        self.inner.fold(init, |entry| &mut entry.1, f)
     }
 }
 
 impl<K, V> DoubleEndedIterator for ValuesMut<'_, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.inner.next_back().map(|entry| entry.1)
+        self.inner.next_back(|entry| &mut entry.1)
     }
 
-    fn rfold<B, F>(self, init: B, mut f: F) -> B
+    fn rfold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.rfold(init, |acc, (_, v)| f(acc, v))
+        self.inner.rfold(init, |entry| &mut entry.1, f)
     }
 }
 
@@ -353,13 +482,19 @@ where
 
 /// A consuming iterator over the entries in a map.
 pub struct IntoIter<K, V> {
-    inner: alloc::vec::IntoIter<(K, V)>,
+    inner: Inner<alloc::vec::IntoIter<(K, V)>, SplitIntoIter<K, V>>,
 }
 
 impl<K, V> IntoIter<K, V> {
     pub(crate) fn new(entries: Box<[(K, V)]>) -> Self {
         Self {
-            inner: entries.into_vec().into_iter(),
+            inner: Inner::Pairs(entries.into_vec().into_iter()),
+        }
+    }
+
+    pub(crate) fn split(keys: Box<[K]>, values: Box<[V]>) -> Self {
+        Self {
+            inner: Inner::Split(keys.into_vec().into_iter().zip(values.into_vec())),
         }
     }
 }
@@ -368,7 +503,7 @@ impl<K, V> Iterator for IntoIter<K, V> {
     type Item = (K, V);
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next()
+        self.inner.next(|entry| entry)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -379,24 +514,24 @@ impl<K, V> Iterator for IntoIter<K, V> {
         self.inner.count()
     }
 
-    fn fold<B, F>(self, init: B, mut f: F) -> B
+    fn fold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.fold(init, |acc, (k, v)| f(acc, (k, v)))
+        self.inner.fold(init, |entry| entry, f)
     }
 }
 
 impl<K, V> DoubleEndedIterator for IntoIter<K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.inner.next_back()
+        self.inner.next_back(|entry| entry)
     }
 
-    fn rfold<B, F>(self, init: B, mut f: F) -> B
+    fn rfold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.rfold(init, |acc, (k, v)| f(acc, (k, v)))
+        self.inner.rfold(init, |entry| entry, f)
     }
 }
 
@@ -421,13 +556,19 @@ where
 /// A consuming iterator over the keys in a map.
 #[derive(Debug)]
 pub struct IntoKeys<K, V> {
-    inner: IntoIter<K, V>,
+    inner: Inner<alloc::vec::IntoIter<(K, V)>, alloc::vec::IntoIter<K>>,
 }
 
 impl<K, V> IntoKeys<K, V> {
     pub(crate) fn new(entries: Box<[(K, V)]>) -> Self {
         Self {
-            inner: IntoIter::new(entries),
+            inner: Inner::Pairs(entries.into_vec().into_iter()),
+        }
+    }
+
+    pub(crate) fn split(keys: Box<[K]>) -> Self {
+        Self {
+            inner: Inner::Split(keys.into_vec().into_iter()),
         }
     }
 }
@@ -436,7 +577,7 @@ impl<K, V> Iterator for IntoKeys<K, V> {
     type Item = K;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|x| x.0)
+        self.inner.next(|entry| entry.0)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -447,24 +588,24 @@ impl<K, V> Iterator for IntoKeys<K, V> {
         self.inner.count()
     }
 
-    fn fold<B, F>(self, init: B, mut f: F) -> B
+    fn fold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.fold(init, |acc, (k, _)| f(acc, k))
+        self.inner.fold(init, |entry| entry.0, f)
     }
 }
 
 impl<K, V> DoubleEndedIterator for IntoKeys<K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.inner.next_back().map(|x| x.0)
+        self.inner.next_back(|entry| entry.0)
     }
 
-    fn rfold<B, F>(self, init: B, mut f: F) -> B
+    fn rfold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.rfold(init, |acc, (k, _)| f(acc, k))
+        self.inner.rfold(init, |entry| entry.0, f)
     }
 }
 
@@ -479,13 +620,19 @@ impl<K, V> FusedIterator for IntoKeys<K, V> {}
 /// A consuming iterator over the values in a map.
 #[derive(Debug)]
 pub struct IntoValues<K, V> {
-    inner: IntoIter<K, V>,
+    inner: Inner<alloc::vec::IntoIter<(K, V)>, alloc::vec::IntoIter<V>>,
 }
 
 impl<K, V> IntoValues<K, V> {
     pub(crate) fn new(entries: Box<[(K, V)]>) -> Self {
         Self {
-            inner: IntoIter::new(entries),
+            inner: Inner::Pairs(entries.into_vec().into_iter()),
+        }
+    }
+
+    pub(crate) fn split(values: Box<[V]>) -> Self {
+        Self {
+            inner: Inner::Split(values.into_vec().into_iter()),
         }
     }
 }
@@ -494,7 +641,7 @@ impl<K, V> Iterator for IntoValues<K, V> {
     type Item = V;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|x| x.1)
+        self.inner.next(|entry| entry.1)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -505,24 +652,24 @@ impl<K, V> Iterator for IntoValues<K, V> {
         self.inner.count()
     }
 
-    fn fold<B, F>(self, init: B, mut f: F) -> B
+    fn fold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.fold(init, |acc, (_, v)| f(acc, v))
+        self.inner.fold(init, |entry| entry.1, f)
     }
 }
 
 impl<K, V> DoubleEndedIterator for IntoValues<K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.inner.next_back().map(|x| x.1)
+        self.inner.next_back(|entry| entry.1)
     }
 
-    fn rfold<B, F>(self, init: B, mut f: F) -> B
+    fn rfold<B, F>(self, init: B, f: F) -> B
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        self.inner.rfold(init, |acc, (_, v)| f(acc, v))
+        self.inner.rfold(init, |entry| entry.1, f)
     }
 }
 
@@ -1217,5 +1364,83 @@ mod tests {
             acc
         });
         assert_eq!(result, vec![1, 2]);
+    }
+
+    /// Checks every method of an iterator over three entries, where `$make` creates a new instance.
+    macro_rules! check_split {
+        ($make:expr, $a:expr, $b:expr, $c:expr) => {{
+            let mut iter = $make;
+            assert_eq!(iter.len(), 3);
+            assert_eq!(iter.size_hint(), (3, Some(3)));
+            assert_eq!(iter.next(), Some($a));
+            assert_eq!(iter.next_back(), Some($c));
+            assert_eq!(iter.len(), 1);
+            assert_eq!(iter.next(), Some($b));
+            assert_eq!(iter.next(), None);
+            assert_eq!(iter.next_back(), None);
+
+            assert_eq!($make.count(), 3);
+
+            let mut visited = vec![];
+            $make.fold((), |(), item| visited.push(format!("{item:?}")));
+            assert_eq!(visited, [format!("{:?}", $a), format!("{:?}", $b), format!("{:?}", $c)]);
+
+            let mut visited = vec![];
+            $make.rfold((), |(), item| visited.push(format!("{item:?}")));
+            assert_eq!(visited, [format!("{:?}", $c), format!("{:?}", $b), format!("{:?}", $a)]);
+        }};
+    }
+
+    #[test]
+    fn split_borrowing_iterators() {
+        let keys = ["Alice", "Bob", "Sandy"];
+        let values = [1, 2, 3];
+
+        check_split!(Iter::split(&keys, &values), (&"Alice", &1), (&"Bob", &2), (&"Sandy", &3));
+        check_split!(Iter::split(&keys, &values).clone(), (&"Alice", &1), (&"Bob", &2), (&"Sandy", &3));
+        check_split!(Keys::<_, i32>::split(&keys), &"Alice", &"Bob", &"Sandy");
+        check_split!(Values::<&str, _>::split(&values), &1, &2, &3);
+
+        assert_eq!(
+            format!("{:?}", Iter::split(&keys, &values)),
+            r#"[("Alice", 1), ("Bob", 2), ("Sandy", 3)]"#
+        );
+        assert_eq!(format!("{:?}", Keys::<_, i32>::split(&keys)), r#"["Alice", "Bob", "Sandy"]"#);
+        assert_eq!(format!("{:?}", Values::<&str, _>::split(&values)), "[1, 2, 3]");
+    }
+
+    #[test]
+    fn split_mutable_iterators() {
+        let keys = ["Alice", "Bob", "Sandy"];
+        let mut values = [1, 2, 3];
+
+        check_split!(
+            IterMut::split(&keys, &mut values),
+            (&"Alice", &mut 1),
+            (&"Bob", &mut 2),
+            (&"Sandy", &mut 3)
+        );
+        check_split!(ValuesMut::<&str, _>::split(&mut values), &mut 1, &mut 2, &mut 3);
+
+        for (_, v) in IterMut::split(&keys, &mut values) {
+            *v += 1;
+        }
+
+        for v in ValuesMut::<&str, _>::split(&mut values) {
+            *v *= 10;
+        }
+
+        assert_eq!(values, [20, 30, 40]);
+        assert_eq!(format!("{:?}", ValuesMut::<&str, _>::split(&mut values)), "IterMut([20, 30, 40])");
+    }
+
+    #[test]
+    fn split_consuming_iterators() {
+        let keys = || Box::from(["Alice", "Bob", "Sandy"]);
+        let values = || Box::from([1, 2, 3]);
+
+        check_split!(IntoIter::split(keys(), values()), ("Alice", 1), ("Bob", 2), ("Sandy", 3));
+        check_split!(IntoKeys::<_, i32>::split(keys()), "Alice", "Bob", "Sandy");
+        check_split!(IntoValues::<&str, _>::split(values()), 1, 2, 3);
     }
 }

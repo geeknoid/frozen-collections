@@ -75,14 +75,7 @@ Open performance research and optimization ideas for `frozen-collections`. Every
 
 ## Cross-Cutting Memory Layout & Execution
 
-### 7. Struct-of-Arrays (SoA) Key/Value Split
-- **Targets:** `EytzingerSearchMap`, `ScanMap`, `HashMap`, `InlineHashMap` (especially when `size_of::<V>()` is large)
-- **Idea:** Store `keys: Box<[K]>` and `values: Box<[V]>` in separate parallel arrays instead of AoS `Box<[(K, V)]>`. During Eytzinger traversal, linear scan, or hash collision probing, cache lines stay packed strictly with keys (never polluted by cold `V` payloads), and lookup misses never load `V` at all.
-- **Trade-offs:** On a hit, fetching `values[idx]` touches one extra cache line (so for tiny `V` like `u32`/`u64` on 1-probe hash hits, AoS can win; for `EytzingerSearchMap`, `ScanMap`, miss-heavy workloads, or large `V` like `[u64; 4]`, SoA wins). Also changes `Iter` from `&[(K, V)]` slice iteration to zipped `(&K, &V)` iteration.
-- **References:**
-  - Standard cache-conscious data layout (SoA vs AoS); directly testable against `map_lookups.rs`'s existing `large_value` (`[u64; 4]`) benchmark.
-
-### 8. Batch / Streaming Lookup API with Software Prefetching (AMAC)
+### 7. Batch / Streaming Lookup API with Software Prefetching (AMAC)
 - **Targets:** New batch query API (e.g. `get_many_batch` / `contains_batch`) across `FzHashMap`, `FzStringMap`, `FzScalarMap`, `FzOrderedMap`
 - **Idea:** Single-key lookups on large tables (> L3 cache) are latency-bound by serial DRAM stalls (~150–200 cycles each). A batch/streaming lookup API pipelines `K` (e.g., 16–32) independent lookups concurrently using software prefetching (Group Prefetching or Asynchronous Memory Access Chaining / AMAC), overlapping DRAM fetches to exploit hardware Memory-Level Parallelism (MLP) for 2×–4× higher throughput.
 - **Trade-offs:** New API surface (only helps callers that have a batch/stream of keys to look up, such as joins, log enrichment, or packet/token classification); no impact on single-key `.get()`.

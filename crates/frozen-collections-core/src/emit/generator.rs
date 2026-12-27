@@ -156,6 +156,9 @@ impl Generator {
         let mut entries = entries.into_vec();
         crate::utils::eytzinger_layout(&mut entries);
 
+        let keys = entries.iter().map(|x| &x.key_expr);
+        let values = entries.iter().map(|x| &x.value_expr);
+
         let key_type = &self.key_type;
         let value_type = &self.value_type;
         let len = &self.len;
@@ -163,11 +166,7 @@ impl Generator {
         let mut ty = quote!(::frozen_collections::inline_maps::InlineEytzingerSearchMap);
         let mut generics = quote!(<#key_type, #value_type, #len>);
         let mut type_sig = quote!(#ty::#generics);
-        let mut ctor = quote!(#type_sig::new_raw([
-            #(
-                #entries,
-            )*
-        ]));
+        let mut ctor = quote!(#type_sig::new_raw([#(#keys,)*], [#(#values,)*]));
 
         if self.gen_set {
             ty = quote!(::frozen_collections::inline_sets::InlineEytzingerSearchSet);
@@ -608,7 +607,7 @@ mod tests {
                 ":: frozen_collections :: inline_maps :: InlineEytzingerSearchMap :: < i32 , i32 , 3 >"
             );
             assert!(
-                eytz_map.ctor.to_string().contains("(2 , 20) , (1 , 10) , (3 , 30)"),
+                eytz_map.ctor.to_string().contains("new_raw ([2 , 1 , 3 ,] , [20 , 10 , 30 ,])"),
                 "{}",
                 eytz_map.ctor
             );
