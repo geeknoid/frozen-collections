@@ -1,14 +1,16 @@
 //! Implementation of fz string map.
 
 use crate::DefaultBuildHasher;
-use crate::analyzers::{SliceKeyAnalysisResult, analyze_slice_keys};
-use crate::hashers::{BytesHasher, LeftRangeHasher, LengthHasher, RightRangeHasher};
+use crate::analyzers::{Effort, SliceKeyAnalysisResult, analyze_slice_keys, find_perfect_hash, find_unique_subslices};
+use crate::hashers::{BytesHasher, LeftRangeHasher, LengthHasher, RemixedHasher, RightRangeHasher, remix};
 use crate::maps::HashMap;
 use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, len_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
-use crate::traits::{CollectionMagnitude, LargeCollection, Len, Map, MapExtras, MapIteration, MapQuery, MediumCollection, SmallCollection};
+use crate::traits::{
+    CollectionMagnitude, Hasher, LargeCollection, Len, Map, MapExtras, MapIteration, MapQuery, MediumCollection, SmallCollection,
+};
 use crate::utils::DeduppedVec;
 use core::array;
 use core::fmt::{Debug, Formatter, Result};
@@ -33,10 +35,10 @@ use {
 
 #[derive(Clone)]
 enum MapTypes<K, V, BH> {
-    BridgeSmall(HashMap<K, V, SmallCollection, BytesHasher<BH>>),
+    BridgeSmall(HashMap<K, V, SmallCollection, RemixedHasher<BytesHasher<BH>>>),
     LengthSmall(HashMap<K, V, SmallCollection, LengthHasher>),
-    LeftRangeSmall(HashMap<K, V, SmallCollection, LeftRangeHasher<BH>>),
-    RightRangeSmall(HashMap<K, V, SmallCollection, RightRangeHasher<BH>>),
+    LeftRangeSmall(HashMap<K, V, SmallCollection, RemixedHasher<LeftRangeHasher<BH>>>),
+    RightRangeSmall(HashMap<K, V, SmallCollection, RemixedHasher<RightRangeHasher<BH>>>),
 
     BridgeMedium(HashMap<K, V, MediumCollection, BytesHasher<BH>>),
     LengthMedium(HashMap<K, V, MediumCollection, LengthHasher>),
@@ -84,6 +86,9 @@ enum Magnitude {
     Large,
 }
 
+/// With fewer keys than this, collisions are rare enough that looking for a perfect hash doesn't pay off.
+const MIN_PERFECT_HASH_KEYS: usize = 20;
+
 const fn magnitude_for_len(len: usize) -> Magnitude {
     if len <= SmallCollection::MAX_CAPACITY {
         Magnitude::Small
@@ -99,7 +104,16 @@ where
     BH: BuildHasher,
     K: AsRef<str> + Hash + Len,
 {
-    let magnitude = magnitude_for_len(entries.len());
+    let (analysis, magnitude) = match (analysis, magnitude_for_len(entries.len())) {
+        (SliceKeyAnalysisResult::Length, magnitude) => (SliceKeyAnalysisResult::Length, magnitude),
+
+        // small maps spend extra effort to avoid collisions, which isn't worth it when there are few keys, so use a medium map instead
+        (analysis, Magnitude::Small) if entries.len() < MIN_PERFECT_HASH_KEYS => (analysis, Magnitude::Medium),
+
+        (analysis, Magnitude::Small) => (refine_small_analysis(&entries, analysis, &bh), Magnitude::Small),
+        (analysis, magnitude) => (analysis, magnitude),
+    };
+
     make_map_with_magnitude(entries, analysis, magnitude, bh)
 }
 
@@ -114,9 +128,7 @@ where
     K: AsRef<str> + Hash + Len,
 {
     match (analysis, magnitude) {
-        (SliceKeyAnalysisResult::General, Magnitude::Small) => {
-            MapTypes::BridgeSmall(HashMap::from_dedupped(entries, BytesHasher::new(bh)).expect("failed to create hash map"))
-        }
+        (SliceKeyAnalysisResult::General, Magnitude::Small) => MapTypes::BridgeSmall(make_small_map(entries, BytesHasher::new(bh))),
         (SliceKeyAnalysisResult::General, Magnitude::Medium) => {
             MapTypes::BridgeMedium(HashMap::from_dedupped(entries, BytesHasher::new(bh)).expect("failed to create hash map"))
         }
@@ -133,7 +145,7 @@ where
             MapTypes::LengthLarge(HashMap::from_dedupped(entries, LengthHasher).expect("failed to create hash map"))
         }
         (SliceKeyAnalysisResult::LeftHandSubslice(range), Magnitude::Small) => {
-            MapTypes::LeftRangeSmall(HashMap::from_dedupped(entries, LeftRangeHasher::new(bh, range)).expect("failed to create hash map"))
+            MapTypes::LeftRangeSmall(make_small_map(entries, LeftRangeHasher::new(bh, range)))
         }
         (SliceKeyAnalysisResult::LeftHandSubslice(range), Magnitude::Medium) => {
             MapTypes::LeftRangeMedium(HashMap::from_dedupped(entries, LeftRangeHasher::new(bh, range)).expect("failed to create hash map"))
@@ -142,7 +154,7 @@ where
             MapTypes::LeftRangeLarge(HashMap::from_dedupped(entries, LeftRangeHasher::new(bh, range)).expect("failed to create hash map"))
         }
         (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Small) => {
-            MapTypes::RightRangeSmall(HashMap::from_dedupped(entries, RightRangeHasher::new(bh, range)).expect("failed to create hash map"))
+            MapTypes::RightRangeSmall(make_small_map(entries, RightRangeHasher::new(bh, range)))
         }
         (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Medium) => MapTypes::RightRangeMedium(
             HashMap::from_dedupped(entries, RightRangeHasher::new(bh, range)).expect("failed to create hash map"),
@@ -151,6 +163,61 @@ where
             MapTypes::RightRangeLarge(HashMap::from_dedupped(entries, RightRangeHasher::new(bh, range)).expect("failed to create hash map"))
         }
     }
+}
+
+/// Prefers subslices which are different for every key, since that makes it possible to avoid all collisions.
+fn refine_small_analysis<K, V, BH>(entries: &DeduppedVec<(K, V)>, analysis: SliceKeyAnalysisResult, bh: &BH) -> SliceKeyAnalysisResult
+where
+    BH: BuildHasher,
+    K: AsRef<str>,
+{
+    const MAX_WHOLE_KEY_LEN: usize = 64;
+
+    // #[gamma::skip(cond.always_false, tag = "equivalent", reason = "tolerating duplicates only makes it easier to find a subslice, so the analysis below would find nothing either")]
+    if analysis == SliceKeyAnalysisResult::General {
+        return analysis;
+    }
+
+    let keys: Vec<&[u8]> = entries.iter().map(|x| x.0.as_ref().as_bytes()).collect();
+    match find_unique_subslices(&keys, bh) {
+        // hashing whole keys is worth it to avoid collisions, unless the keys are long
+        SliceKeyAnalysisResult::General if keys.iter().any(|k| k.len() > MAX_WHOLE_KEY_LEN) => analysis,
+        unique => unique,
+    }
+}
+
+/// Creates a small hash map, trying to avoid any collisions.
+fn make_small_map<K, V, H>(entries: DeduppedVec<(K, V)>, hasher: H) -> HashMap<K, V, SmallCollection, RemixedHasher<H>>
+where
+    H: Hasher<K>,
+{
+    const FIRST_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    let codes: Vec<u64> = entries.iter().map(|x| hasher.hash_one(&x.0)).collect();
+
+    let mut unique_codes = codes.clone();
+    // #[gamma::skip(iter.remove_sort, tag = "equivalent", reason = "without this, we would look for a perfect hash in vain before getting the same result")]
+    unique_codes.sort_unstable();
+    // #[gamma::skip(iter.remove_dedup, tag = "equivalent", reason = "without this, we would look for a perfect hash in vain before getting the same result")]
+    unique_codes.dedup();
+
+    // when some hash codes are the same, collisions can't be avoided so don't even try
+    // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "without this, we would look for a perfect hash in vain before getting the same result")]
+    // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "any seed works, this one is merely a good starting point")]
+    // #[gamma::skip(expr.increment, tag = "equivalent", reason = "any seed works, this one is merely a good starting point")]
+    let perfect = if unique_codes.len() == codes.len() {
+        find_perfect_hash(codes.len(), FIRST_SEED, Effort::RUNTIME, |seed, i| remix(codes[i], seed | 1))
+    } else {
+        None
+    };
+
+    // #[gamma::skip(fallback.map_or_to_default, tag = "equivalent", reason = "any odd multiplier gives correct results when there is no perfect hash")]
+    // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "any odd multiplier gives correct results when there is no perfect hash")]
+    // #[gamma::skip(expr.increment, tag = "equivalent", reason = "any odd multiplier gives correct results when there is no perfect hash")]
+    let multiplier = perfect.map_or(FIRST_SEED, |p| p.seed) | 1;
+
+    HashMap::from_dedupped_with_num_hash_slots(entries, RemixedHasher::new(hasher, multiplier), perfect.map(|p| p.num_hash_slots))
+        .expect("failed to create hash map")
 }
 
 impl<'a, V> FzStringMap<&'a str, V, DefaultBuildHasher> {
@@ -444,7 +511,7 @@ where
 {
     fn default() -> Self {
         Self {
-            map_impl: MapTypes::BridgeSmall(HashMap::default()),
+            map_impl: MapTypes::BridgeMedium(HashMap::default()),
         }
     }
 }
@@ -455,7 +522,7 @@ where
 {
     fn default() -> Self {
         Self {
-            map_impl: MapTypes::BridgeSmall(HashMap::default()),
+            map_impl: MapTypes::BridgeMedium(HashMap::default()),
         }
     }
 }
@@ -467,7 +534,7 @@ where
 {
     fn default() -> Self {
         Self {
-            map_impl: MapTypes::BridgeSmall(HashMap::default()),
+            map_impl: MapTypes::BridgeMedium(HashMap::default()),
         }
     }
 }
@@ -890,5 +957,90 @@ mod tests {
         let err =
             FzStringMap::<CompactString, i32>::deserialize(MapDeserializer::<_, DeError>::new([("a", "bad")].into_iter())).unwrap_err();
         assert!(format!("{err}").contains("invalid type"));
+    }
+
+    /// Describes the implementation used by a map, and whether it has any collisions.
+    fn implementation<V, BH>(map: &FzStringMap<Box<str>, V, BH>) -> (&'static str, bool) {
+        match &map.map_impl {
+            MapTypes::BridgeSmall(m) => ("whole small", m.has_collisions()),
+            MapTypes::LeftRangeSmall(m) => ("left small", m.has_collisions()),
+            MapTypes::RightRangeSmall(m) => ("right small", m.has_collisions()),
+            MapTypes::LengthSmall(m) => ("length small", m.has_collisions()),
+            MapTypes::LeftRangeMedium(m) => ("left medium", m.has_collisions()),
+            _ => ("other", false),
+        }
+    }
+
+    fn check_implementation(expected: (&str, bool), keys: &[String]) {
+        // the outcome shouldn't depend on getting lucky with the seed
+        for seed in 0..20 {
+            let entries = keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
+            let map = FzStringMap::with_hasher(entries, foldhash::fast::FixedState::with_seed(seed));
+            assert_eq!(implementation(&map), expected, "{} keys, seed {seed}", keys.len());
+
+            for (i, key) in keys.iter().enumerate() {
+                assert_eq!(map.get(key), Some(&i));
+                assert_eq!(map.get_bytes(key), Some(&i));
+                assert_eq!(map.get(format!("{key}!")), None);
+                assert_eq!(map.get(format!("!{key}")), None);
+            }
+        }
+    }
+
+    #[test]
+    fn small_maps_avoid_collisions() {
+        for num in [20, 40, 80] {
+            let left: Vec<String> = (0..num).map(|i| format!("{:03}{}", i * 7, "x".repeat(i % 3 + 2))).collect();
+            check_implementation(("left small", false), &left);
+
+            let right: Vec<String> = (0..num).map(|i| format!("{}{:03}.txt", "x".repeat(i % 3 + 2), i * 7)).collect();
+            check_implementation(("right small", false), &right);
+
+            // every byte matters
+            let whole: Vec<String> = (0..num).map(|i| format!("{i:02x}")).collect();
+            check_implementation(("whole small", false), &whole);
+        }
+
+        // lengths are already as good as it gets
+        let lengths: Vec<String> = (1..30).map(|len| "a".repeat(len)).collect();
+        check_implementation(("length small", false), &lengths);
+    }
+
+    #[test]
+    fn only_some_sizes_avoid_collisions() {
+        let make = |num: usize| {
+            let entries = (0..num).map(|i| (format!("{i:03}-key"), i)).collect();
+            implementation(&FzStringMap::with_hasher(entries, foldhash::fast::FixedState::with_seed(1))).0
+        };
+
+        assert_eq!(make(19), "left medium");
+        assert_eq!(make(20), "left small");
+        assert_eq!(make(255), "left small");
+        assert_eq!(make(256), "left medium");
+
+        let entries = (0..19).map(|i| (format!("{i:02x}"), i)).collect();
+        assert_eq!(implementation(&FzStringMap::new(entries)).0, "other");
+    }
+
+    #[test]
+    fn small_maps_only_hash_short_keys_whole() {
+        // the first byte is enough for all but the last two keys, whose other difference is too far away to hash them together
+        let make = |padding: usize| -> Vec<String> {
+            let gap = "-".repeat(padding);
+            (0..40u8)
+                .map(|i| format!("{}{gap}{}{gap}", char::from(b'A' + i.min(38)), i % 2))
+                .collect()
+        };
+
+        assert_eq!(make(31)[0].len(), 64);
+        check_implementation(("whole small", false), &make(31));
+
+        // here we live with a collision instead
+        check_implementation(("left small", true), &make(32));
+
+        // a single long key makes the difference
+        let mut keys = make(31);
+        keys.push(format!("z{}", "-".repeat(64)));
+        check_implementation(("left small", true), &keys);
     }
 }

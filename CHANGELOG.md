@@ -16,6 +16,7 @@
 - Devirtualized `FzStringMap` hashers and narrowed collection magnitudes for string maps.
 - Removed the runtime `mask` field from `InlineHashTable` and `InlineHashTableNoCollisions`, deriving it from the `NHS` const generic at compile time.
 - Made `fz_string_map!` and `fz_string_set!` search for a hash seed that avoids all collisions for collections of up to 256 keys, instead of settling for the first seed, which makes most lookups in these collections substantially faster.
+- Made `FzStringMap` and `FzStringSet` look for a way to avoid all hash collisions for collections of 20 to 255 keys, which makes most lookups in these collections faster in exchange for slightly slower construction.
 - Added inline word-sized key comparisons to `fz_string_map!` and `fz_string_set!` collections whose key lengths all fit within `2..=4`, `4..=8`, `8..=16`, or `16..=32` bytes, or are all the same up to 32 bytes, which avoids a `memcmp` call on most successful lookups.
 - Shrunk `LargeCollection` indices from 8 to 4 bytes, halving the slot tables of `FzHashMap`, `FzHashSet`, and other large hash and sparse scalar collections, which speeds up lookups in collections with roughly 100,000 entries or more.
 - Parameterized `SparseScalarLookupMap` by `CollectionMagnitude` (defaulting to `LargeCollection`).

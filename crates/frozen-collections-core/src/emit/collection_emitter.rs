@@ -1,7 +1,7 @@
 //! Implementation of collection emitter.
 
 use crate::analyzers::{
-    MAX_PERFECT_HASH_KEYS, PerfectHash, ScalarKeyAnalysisResult, SliceKeyAnalysisResult, analyze_scalar_keys, analyze_slice_keys,
+    Effort, MAX_PERFECT_HASH_KEYS, PerfectHash, ScalarKeyAnalysisResult, SliceKeyAnalysisResult, analyze_scalar_keys, analyze_slice_keys,
     find_byte_positions, find_byte_positions_with, find_perfect_hash, find_scalar_magic, find_unique_subslices,
 };
 #[cfg(feature = "compact_str")]
@@ -701,7 +701,7 @@ impl StringHashPlan {
             plan.positions = find_byte_positions(keys);
 
             if plan.positions.is_none()
-                && let Some(perfect) = find_perfect_hash(keys.len(), seed, |seed, i| {
+                && let Some(perfect) = find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
                     BytesHasher::new(FixedState::with_seed(seed)).hash_one(keys[i])
                 })
             {
@@ -722,18 +722,20 @@ impl StringHashPlan {
         let mut positions = None;
 
         let PerfectHash { seed, num_hash_slots } = match &analysis {
-            SliceKeyAnalysisResult::LeftHandSubslice(range) => find_perfect_hash(keys.len(), seed, |seed, i| {
+            SliceKeyAnalysisResult::LeftHandSubslice(range) => find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
                 hash_byte_slice(&FixedState::with_seed(seed), &keys[i][range.clone()])
             }),
 
-            SliceKeyAnalysisResult::RightHandSubslice(range) => find_perfect_hash(keys.len(), seed, |seed, i| {
+            SliceKeyAnalysisResult::RightHandSubslice(range) => find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
                 let key = keys[i];
                 hash_byte_slice(&FixedState::with_seed(seed), &key[key.len() - range.end..key.len() - range.start])
             }),
 
             SliceKeyAnalysisResult::General | SliceKeyAnalysisResult::Length => {
                 let (pos, count) = find_byte_positions_with(keys, 0)?;
-                let perfect = find_perfect_hash(keys.len(), seed, |seed, i| hash_byte_positions(keys[i], &pos[..count], seed | 1))?;
+                let perfect = find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
+                    hash_byte_positions(keys[i], &pos[..count], seed | 1)
+                })?;
                 positions = Some((pos, count, perfect.seed | 1));
                 Some(perfect)
             }

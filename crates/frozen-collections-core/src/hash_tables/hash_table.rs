@@ -34,6 +34,7 @@ where
     /// Creates a new hash table.
     ///
     /// This function assumes that there are no duplicates in the input vector.
+    #[cfg(test)]
     pub(crate) fn new(entries: DeduppedVec<T>, hash: impl Fn(&T) -> u64) -> Result<Self, String> {
         Self::with_num_hash_slots(entries, hash, None)
     }
@@ -110,7 +111,7 @@ where
         self.entries.len()
     }
 
-    #[cfg(any(feature = "emit", feature = "macros"))]
+    #[cfg(any(feature = "emit", feature = "macros", test))]
     pub(crate) fn has_collisions(&self) -> bool {
         self.slots.iter().any(|slot| {
             let min = crate::traits::cm_to_usize(slot.min_index);

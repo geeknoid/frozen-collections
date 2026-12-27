@@ -65,12 +65,34 @@ where
     where
         H: Hasher<K>,
     {
+        Self::from_dedupped_with_num_hash_slots(entries, hasher, None)
+    }
+
+    /// Creates a frozen map with a specific number of hash slots, or with a suitable number if `None`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the number of entries in the vector exceeds the magnitude of the collection as
+    /// specified by the `CM` generic argument.
+    pub(crate) fn from_dedupped_with_num_hash_slots(
+        entries: DeduppedVec<(K, V)>,
+        hasher: H,
+        num_hash_slots: Option<usize>,
+    ) -> core::result::Result<Self, String>
+    where
+        H: Hasher<K>,
+    {
         let c = &hasher;
         let h = |entry: &(K, V)| c.hash_one(&entry.0);
         Ok(Self {
-            entries: HashTable::<(K, V), CM>::new(entries, h)?,
+            entries: HashTable::<(K, V), CM>::with_num_hash_slots(entries, h, num_hash_slots)?,
             hasher,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_collisions(&self) -> bool {
+        self.entries.has_collisions()
     }
 
     hash_primary_funcs!();
@@ -260,5 +282,23 @@ mod test {
         }
 
         let _ = HashMap::<_, _, SmallCollection, BridgeHasher>::with_hasher(input, BridgeHasher::default()).unwrap_err();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hashers::LengthHasher;
+
+    #[test]
+    fn honors_the_requested_number_of_hash_slots() {
+        let entries = || DeduppedVec::using_eq(vec![("a", 1), ("bb", 2)], |x, y| x.0 == y.0);
+
+        let map = HashMap::<_, _, SmallCollection, _>::from_dedupped_with_num_hash_slots(entries(), LengthHasher, Some(64)).unwrap();
+        assert_eq!(map.entries.slots.len(), 64);
+        assert_eq!(map.get("bb"), Some(&2));
+
+        let map = HashMap::<_, _, SmallCollection, _>::from_dedupped(entries(), LengthHasher).unwrap();
+        assert_eq!(map.entries.slots.len(), 2);
     }
 }

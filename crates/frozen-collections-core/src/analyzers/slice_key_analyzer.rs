@@ -59,7 +59,6 @@ where
 }
 
 /// Look for the shortest subslice which is different for every key.
-#[cfg(any(feature = "emit", feature = "macros"))]
 pub(crate) fn find_unique_subslices<K, BH>(keys: &[&[K]], bh: &BH) -> SliceKeyAnalysisResult
 where
     K: Hash + Eq,
