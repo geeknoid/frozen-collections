@@ -2,7 +2,7 @@
 
 use crate::analyzers::{ScalarKeyAnalysisResult, analyze_scalar_keys};
 use crate::fz_maps::FzScalarMap;
-use crate::hashers::ScalarHasher;
+use crate::hashers::{ScalarHasher, SpreadScalarHasher};
 use crate::maps::decl_macros::len_trait_funcs;
 use crate::maps::{DenseScalarLookupMap, HashMap};
 use crate::sets::decl_macros::{
@@ -33,6 +33,7 @@ use {
 #[derive(Clone)]
 enum SetTypes<T> {
     Hash(HashMap<T, (), LargeCollection, ScalarHasher>),
+    SpreadHash(HashMap<T, (), LargeCollection, SpreadScalarHasher>),
     Dense(DenseScalarLookupMap<T, ()>),
     Sparse(SparseScalarLookupSet<T>),
 }
@@ -67,7 +68,12 @@ impl<T> FzScalarSet<T> {
                 ScalarKeyAnalysisResult::DenseRange => SetTypes::Dense(DenseScalarLookupMap::from_sorted_and_dedupped(entries)),
                 ScalarKeyAnalysisResult::SparseRange => SetTypes::Sparse(SparseScalarLookupSet::from_sorted_and_dedupped(entries)),
                 ScalarKeyAnalysisResult::General => {
-                    SetTypes::Hash(HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map"))
+                    let set = HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map");
+                    if set.has_clumps() {
+                        SetTypes::SpreadHash(set.with_other_hasher(SpreadScalarHasher))
+                    } else {
+                        SetTypes::Hash(set)
+                    }
                 }
             },
         }
@@ -81,6 +87,7 @@ impl<T> FzScalarSet<T> {
     {
         match &self.set_impl {
             SetTypes::Hash(m) => Some(m.get_key_value(value)?.0),
+            SetTypes::SpreadHash(m) => Some(m.get_key_value(value)?.0),
             SetTypes::Dense(m) => Some(m.get_key_value(value)?.0),
             SetTypes::Sparse(s) => s.get(value),
         }
@@ -95,6 +102,7 @@ impl<T> FzScalarSet<T> {
     {
         match &self.set_impl {
             SetTypes::Hash(m) => m.contains_key(value),
+            SetTypes::SpreadHash(m) => m.contains_key(value),
             SetTypes::Dense(m) => m.contains_key(value),
             SetTypes::Sparse(s) => s.contains(value),
         }
@@ -106,6 +114,7 @@ impl<T> FzScalarSet<T> {
     pub fn len(&self) -> usize {
         match &self.set_impl {
             SetTypes::Hash(m) => m.len(),
+            SetTypes::SpreadHash(m) => m.len(),
             SetTypes::Dense(m) => m.len(),
             SetTypes::Sparse(s) => s.len(),
         }
@@ -117,6 +126,7 @@ impl<T> FzScalarSet<T> {
     pub fn is_empty(&self) -> bool {
         match &self.set_impl {
             SetTypes::Hash(m) => m.is_empty(),
+            SetTypes::SpreadHash(m) => m.is_empty(),
             SetTypes::Dense(m) => m.is_empty(),
             SetTypes::Sparse(s) => s.is_empty(),
         }
@@ -127,6 +137,7 @@ impl<T> FzScalarSet<T> {
     pub fn iter(&self) -> Iter<'_, T> {
         match &self.set_impl {
             SetTypes::Hash(m) => Iter::new(m.iter()),
+            SetTypes::SpreadHash(m) => Iter::new(m.iter()),
             SetTypes::Dense(m) => Iter::new(m.iter()),
             SetTypes::Sparse(s) => s.iter(),
         }
@@ -135,6 +146,7 @@ impl<T> FzScalarSet<T> {
     fn into_iter(self) -> IntoIter<T> {
         match self.set_impl {
             SetTypes::Hash(m) => IntoIter::new(m.into_iter()),
+            SetTypes::SpreadHash(m) => IntoIter::new(m.into_iter()),
             SetTypes::Dense(m) => IntoIter::new(m.into_iter()),
             SetTypes::Sparse(s) => s.into_iter(),
         }
@@ -352,5 +364,48 @@ mod tests {
 
         let err = FzScalarSet::<i32>::deserialize(SeqDeserializer::<_, DeError>::new(["bad"].into_iter())).unwrap_err();
         assert!(format!("{err}").contains("invalid type"));
+    }
+}
+
+#[cfg(test)]
+mod hashing_tests {
+    use super::*;
+
+    fn check_implementation(expect_spread: bool, keys: &[u64]) {
+        let set = FzScalarSet::new(keys.to_vec());
+        assert_eq!(matches!(set.set_impl, SetTypes::SpreadHash(_)), expect_spread);
+        assert_eq!(matches!(set.set_impl, SetTypes::Hash(_)), !expect_spread);
+
+        assert_eq!(set.len(), keys.len());
+        assert!(!set.is_empty());
+        for key in keys {
+            assert!(set.contains(key));
+            assert_eq!(set.get(key), Some(key));
+            assert!(!set.contains(&(key + 1)));
+            assert_eq!(set.get(&(key + 1)), None);
+        }
+
+        let mut found: Vec<u64> = set.iter().copied().collect();
+        found.sort_unstable();
+        assert_eq!(found, keys);
+
+        let mut found: Vec<u64> = set.into_iter().collect();
+        found.sort_unstable();
+        assert_eq!(found, keys);
+    }
+
+    #[test]
+    fn spreads_clumped_keys() {
+        for step in [4096, 1 << 32, 1_000_000_000] {
+            let keys: Vec<u64> = (0..500).map(|i| i * step).collect();
+            check_implementation(true, &keys);
+        }
+    }
+
+    #[test]
+    fn uses_other_keys_as_they_are() {
+        // the low bits are all different
+        let keys: Vec<u64> = (0..500).map(|i| i * 4097).collect();
+        check_implementation(false, &keys);
     }
 }

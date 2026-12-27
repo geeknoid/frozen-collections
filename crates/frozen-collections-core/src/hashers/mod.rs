@@ -14,6 +14,7 @@ pub use crate::hashers::remixed_hasher::RemixedHasher;
 pub(crate) use crate::hashers::remixed_hasher::remix;
 pub use crate::hashers::right_range_hasher::RightRangeHasher;
 pub use crate::hashers::scalar_hasher::ScalarHasher;
+pub use crate::hashers::spread_scalar_hasher::SpreadScalarHasher;
 
 mod bridge_hasher;
 mod byte_slice_hash;
@@ -28,3 +29,4 @@ mod length_hasher;
 mod remixed_hasher;
 mod right_range_hasher;
 mod scalar_hasher;
+mod spread_scalar_hasher;

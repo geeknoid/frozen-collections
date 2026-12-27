@@ -185,6 +185,21 @@ where
             .any(|(slot, next_slot)| next_slot.first_index() - slot.first_index() > 1)
     }
 
+    /// Returns whether so many entries share a slot that successful lookups look at more than two entries on average.
+    ///
+    /// This doesn't happen with a decent hash function, even in a table which is completely full.
+    pub(crate) fn has_clumps(&self) -> bool {
+        let extra_comparisons: usize = self
+            .slots
+            .iter()
+            .zip(self.slots.iter().skip(1))
+            .map(|(slot, next_slot)| next_slot.first_index() - slot.first_index())
+            .map(|count| count * count.saturating_sub(1) / 2)
+            .sum();
+
+        extra_comparisons > self.entries.len()
+    }
+
     /// The slots in the form used by inline hash tables.
     #[cfg(any(feature = "emit", feature = "macros"))]
     pub(crate) fn inline_slots(&self) -> Vec<HashTableSlot<CM>> {
@@ -309,5 +324,23 @@ mod tests {
         let table = HashTable::<u64, SmallCollection>::with_num_hash_slots(entries, |&x| x, Some(4)).unwrap();
         let ranges: Vec<_> = table.inline_slots().iter().map(|slot| (slot.min_index, slot.max_index)).collect();
         assert_eq!(ranges, [(0, 1), (1, 3), (3, 3), (3, 4)]);
+    }
+
+    #[test]
+    fn has_clumps_when_too_many_entries_share_slots() {
+        let has_clumps = |len: u64, num_hash_slots| {
+            let entries = DeduppedVec::using_eq((0..len).collect(), |a, b| a == b);
+            HashTable::<u64, SmallCollection>::with_num_hash_slots(entries, |&x| x, Some(num_hash_slots))
+                .unwrap()
+                .has_clumps()
+        };
+
+        // finding the entries in a slot takes 1 comparison for the first one, 2 for the second one, and so on
+        assert!(!has_clumps(0, 1));
+        assert!(!has_clumps(3, 1), "2 comparisons on average");
+        assert!(has_clumps(4, 1), "2.5 comparisons on average");
+        assert!(!has_clumps(12, 4));
+        assert!(has_clumps(16, 4));
+        assert!(!has_clumps(16, 16));
     }
 }

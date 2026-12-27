@@ -33,6 +33,7 @@
 
 - Rejected non-default visibility in `CollectionEmitter` when `static_instance(false)` is set instead of silently ignoring it.
 - Fixed wrong lookup results and panics in scalar collections holding custom `Scalar` types whose `Ord` order differs from their index order.
+- Fixed very slow lookups in `FzScalarMap` and `FzScalarSet` for integers whose low bits hardly vary, such as page addresses, timestamps at regular intervals, or identifiers stored in the upper bits.
 - Fixed soundness, serialization, macro deduplication, `no_std`, and benchmark probe-generation bugs.
 
 ## 0.9.3 - 2026-09-08

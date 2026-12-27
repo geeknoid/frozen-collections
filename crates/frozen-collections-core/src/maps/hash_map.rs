@@ -89,6 +89,20 @@ where
         })
     }
 
+    /// Returns whether lookups are slow because the hasher doesn't suit the keys.
+    pub(crate) fn has_clumps(&self) -> bool {
+        self.entries.has_clumps()
+    }
+
+    /// Creates a map with the same entries, but using another hasher.
+    pub(crate) fn with_other_hasher<H2>(self, hasher: H2) -> HashMap<K, V, CM, H2>
+    where
+        H2: Hasher<K>,
+    {
+        let entries = DeduppedVec::from_unique(self.entries.entries.into_vec());
+        HashMap::from_dedupped(entries, hasher).unwrap_or_else(|_| unreachable!("the number of entries didn't change"))
+    }
+
     #[cfg(test)]
     pub(crate) fn has_collisions(&self) -> bool {
         self.entries.has_collisions()
