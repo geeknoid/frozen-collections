@@ -41,6 +41,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn spreads_evenly_spaced_values() {
         // powers of two, and other steps which cause trouble for simpler functions
         let steps = (0..56)

@@ -346,7 +346,7 @@ mod tests {
             );
         }
 
-        for len in 0..600 {
+        for len in (0..600).step_by(if cfg!(miri) { 23 } else { 1 }) {
             // both with and without a length prefix
             let bytes = bytes(len);
             check(&bytes);

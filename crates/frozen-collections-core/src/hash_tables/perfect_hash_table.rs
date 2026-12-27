@@ -350,6 +350,7 @@ fn try_find_pilots(buckets: &Buckets, num_buckets: usize, num_slots: usize, mut 
         remaining_steps = remaining_steps.checked_sub(1)?;
 
         // Starting anywhere makes it unlikely that buckets keep evicting each other.
+        // #[gamma::skip(stmt.delete_assign, tag = "timeout", reason = "When always starting with the same pilot, buckets keep evicting each other for a very long time")]
         random = random.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let first_pilot = tag(random.wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 56);
         let hashes = buckets.get(bucket as usize);
@@ -434,7 +435,13 @@ mod tests {
 
     #[test]
     fn finds_all_entries() {
-        for len in (1..200).chain([1000, 5000]) {
+        let lens: Vec<u64> = if cfg!(miri) {
+            vec![1, 2, 10, 100]
+        } else {
+            (1..200).chain([1000, 5000]).collect()
+        };
+
+        for len in lens {
             let mut table = table(0..len, |&x| mix(x)).unwrap();
             assert_eq!(table.len() as u64, len);
 
@@ -484,6 +491,7 @@ mod tests {
     /// Any layout is fine as far as correctness goes. This is here to notice when a change affects the search for
     /// pilots, since that can make construction slower or fail more often. Measure both before updating the numbers.
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn layouts_are_stable() {
         let layouts = [10_u64, 100, 1000, 5000].map(|len| {
             let mut fingerprint = 0;
@@ -526,6 +534,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn retries_with_more_buckets() {
         assert_eq!([1, 2, 100].map(more_buckets), [2, 3, 126]);
         assert_eq!([1, 100].map(max_steps), [72, 864]);
@@ -567,6 +576,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn evicts_as_little_as_possible() {
         // Buckets with 1, 2, 3, 4, and 10 entries, which use up all of the slots. The small ones are rare enough that
         // the best choice is often a compromise.
@@ -592,6 +602,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn considers_every_pilot() {
         let buckets = Buckets::new(&[1], 1).unwrap();
         let hash_code = split_mix(1);
@@ -614,6 +625,7 @@ mod tests {
 
     #[cfg(any(feature = "emit", feature = "macros"))]
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn inline_layouts_fill_all_slots() {
         for (len, num_buckets) in [(1, 1), (4, 2), (5, 4), (12, 8), (13, 8), (14, 8), (100, 64), (1000, 1024)] {
             let hash = |seed: u64, i: usize| split_mix(seed.wrapping_add(i as u64));

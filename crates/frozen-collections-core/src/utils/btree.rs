@@ -88,7 +88,7 @@ mod tests {
     use crate::utils::eytzinger_layout;
 
     fn check<const B: usize>() {
-        for len in 0..300_usize {
+        for len in (0..300_usize).step_by(if cfg!(miri) { 71 } else { 1 }) {
             let mut data: Vec<usize> = (0..len).map(|i| i * 2 + 1).collect();
             btree_layout::<B, _>(&mut data);
 

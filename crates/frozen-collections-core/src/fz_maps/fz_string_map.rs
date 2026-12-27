@@ -989,7 +989,8 @@ mod tests {
 
     #[test]
     fn small_maps_avoid_collisions() {
-        for num in [20, 40, 80] {
+        let nums: &[usize] = if cfg!(miri) { &[20] } else { &[20, 40, 80] };
+        for &num in nums {
             let left: Vec<String> = (0..num).map(|i| format!("{:03}{}", i * 7, "x".repeat(i % 3 + 2))).collect();
             check_implementation(("left small", false), &left);
 
@@ -1023,6 +1024,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and other tests cover the same lookups")]
     fn small_maps_only_hash_short_keys_whole() {
         // the first byte is enough for all but the last two keys, whose other difference is too far away to hash them together
         let make = |padding: usize| -> Vec<String> {

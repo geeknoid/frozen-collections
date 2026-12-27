@@ -134,6 +134,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn keeps_the_smallest_perfect_table() {
         // needs 64 slots to be perfect, which is as large as it gets for 4 keys
         assert_eq!(
@@ -167,6 +168,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn gives_up_eventually() {
         let calls = Cell::new(0);
         let result = find_perfect_hash(4, 7, Effort::COMPILE_TIME, |_, i| {

@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn finds_all_keys_whatever_the_layout() {
-        for len in 0..200 {
+        for len in (0..200).step_by(if cfg!(miri) { 33 } else { 1 }) {
             let map: OrderedSearchMap<String, usize> = OrderedSearchMap::new((0..len).map(|i| (format!("{:03}", i * 2), i)).collect());
             for i in 0..len {
                 assert_eq!(map.get(format!("{:03}", i * 2).as_str()), Some(&i));

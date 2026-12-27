@@ -1501,6 +1501,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn test_perfect_hash_tables_replace_collisions() {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
         struct Offset(u32);
@@ -1562,6 +1563,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn test_perfect_hash_tables_for_strings() {
         let entries: Vec<_> = (0..300)
             .map(|i| CollectionEntry::map_entry(format!("{i}"), parse_quote!(KEY), parse_quote!(0)))
@@ -1578,6 +1580,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn test_perfect_hash_tables_with_another_seed() {
         const NUM: usize = 819;
 
@@ -1758,6 +1761,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn test_string_hash_plan_avoids_collisions() {
         let left: Vec<String> = (0..60).map(|i| format!("{:03}{}", i * 7, "x".repeat(i % 3 + 2))).collect();
         let right: Vec<String> = (0..60).map(|i| format!("{}{:03}.txt", "x".repeat(i % 3 + 2), i * 7)).collect();
@@ -1798,6 +1802,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn test_string_hash_plan_without_perfect_hash() {
         // lengths are used as-is, so there is no seed to look for
         let lengths: Vec<String> = (1..10).map(|len| "a".repeat(len)).collect();
@@ -1845,6 +1850,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn test_string_hash_plan_with_perfect_layout() {
         for seed in 1..5 {
             let left: Vec<String> = (0..400).map(|i| format!("{i:03}{}", "x".repeat(i % 3 + 2))).collect();
@@ -1884,6 +1890,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn test_emit_string_collection_key_length_range() {
         fn emit_with(emitter: CollectionEmitter, keys: [&str; 4]) -> String {
             let entries = keys
