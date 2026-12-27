@@ -165,7 +165,8 @@ macro_rules! dense_scalar_lookup_primary_funcs {
     };
 }
 
-macro_rules! eytzinger_search_primary_funcs {
+/// Search functions for maps with parallel `keys` and `values` fields of equal length, where `keys` uses the Eytzinger layout.
+macro_rules! ordered_search_primary_funcs {
     () => {
         #[doc = include_str!("../doc_snippets/get.md")]
         #[inline]
@@ -173,14 +174,11 @@ macro_rules! eytzinger_search_primary_funcs {
         where
             Q: ?Sized + Comparable<K>,
         {
-            if let Some(index) = eytzinger_search_by(&self.entries, |entry| key.compare(&entry.0).reverse()) {
-                // SAFETY: We are guaranteed that the index is valid because eytzinger_search_by returns an in-range index
-                #[expect(unsafe_code, reason = "eytzinger_search_by returns an in-bounds index")]
-                let entry = unsafe { self.entries.get_unchecked(index) };
-                Some(&entry.1)
-            } else {
-                None
-            }
+            let index = self.find_index(key)?;
+            // SAFETY: find_index returns an in-bounds index into keys, and values has the same length
+            #[expect(unsafe_code, reason = "find_index returns an in-bounds index")]
+            let value = unsafe { self.values.get_unchecked(index) };
+            Some(value)
         }
 
         #[doc = include_str!("../doc_snippets/get_mut.md")]
@@ -189,14 +187,11 @@ macro_rules! eytzinger_search_primary_funcs {
         where
             Q: ?Sized + Comparable<K>,
         {
-            if let Some(index) = eytzinger_search_by(&self.entries, |entry| key.compare(&entry.0).reverse()) {
-                // SAFETY: We are guaranteed that the index is valid because eytzinger_search_by returns an in-range index
-                #[expect(unsafe_code, reason = "eytzinger_search_by returns an in-bounds index")]
-                let entry = unsafe { self.entries.get_unchecked_mut(index) };
-                Some(&mut entry.1)
-            } else {
-                None
-            }
+            let index = self.find_index(key)?;
+            // SAFETY: find_index returns an in-bounds index into keys, and values has the same length
+            #[expect(unsafe_code, reason = "find_index returns an in-bounds index")]
+            let value = unsafe { self.values.get_unchecked_mut(index) };
+            Some(value)
         }
 
         #[doc = include_str!("../doc_snippets/get_key_value.md")]
@@ -205,14 +200,14 @@ macro_rules! eytzinger_search_primary_funcs {
         where
             Q: ?Sized + Comparable<K>,
         {
-            if let Some(index) = eytzinger_search_by(&self.entries, |entry| key.compare(&entry.0).reverse()) {
-                // SAFETY: We are guaranteed that the index is valid because eytzinger_search_by returns an in-range index
-                #[expect(unsafe_code, reason = "eytzinger_search_by returns an in-bounds index")]
-                let entry = unsafe { self.entries.get_unchecked(index) };
-                Some((&entry.0, &entry.1))
-            } else {
-                None
-            }
+            let index = self.find_index(key)?;
+            // SAFETY: find_index returns an in-bounds index into keys
+            #[expect(unsafe_code, reason = "find_index returns an in-bounds index")]
+            let key = unsafe { self.keys.get_unchecked(index) };
+            // SAFETY: values has the same length as keys
+            #[expect(unsafe_code, reason = "find_index returns an in-bounds index")]
+            let value = unsafe { self.values.get_unchecked(index) };
+            Some((key, value))
         }
 
         #[doc = include_str!("../doc_snippets/contains_key.md")]
@@ -222,29 +217,107 @@ macro_rules! eytzinger_search_primary_funcs {
         where
             Q: ?Sized + Comparable<K>,
         {
-            eytzinger_search_by(&self.entries, |entry| key.compare(&entry.0).reverse()).is_some()
+            self.find_index(key).is_some()
         }
 
+        get_disjoint_mut_funcs!("Split");
+    };
+}
+
+/// Like `common_primary_funcs`, for maps with parallel `keys` and `values` fields of equal length.
+macro_rules! split_primary_funcs {
+    ($const_len:ident) => {
+        #[doc = include_str!("../doc_snippets/iter.md")]
+        #[must_use]
+        pub fn iter(&self) -> Iter<'_, K, V> {
+            Iter::split(&self.keys, &self.values)
+        }
+
+        #[doc = include_str!("../doc_snippets/iter_mut.md")]
+        #[must_use]
+        pub fn iter_mut(&mut self) -> IterMut<'_, K, V> {
+            IterMut::split(&mut self.keys, &mut self.values)
+        }
+
+        #[must_use]
+        fn into_iter(self) -> IntoIter<K, V> {
+            IntoIter::split(alloc::vec::Vec::from(self.keys).into_boxed_slice(), alloc::vec::Vec::from(self.values).into_boxed_slice())
+        }
+
+        #[doc = include_str!("../doc_snippets/keys.md")]
+        #[must_use]
+        pub fn keys(&self) -> Keys<'_, K, V> {
+            Keys::split(&self.keys)
+        }
+
+        #[doc = include_str!("../doc_snippets/into_keys.md")]
+        #[must_use]
+        pub fn into_keys(self) -> IntoKeys<K, V> {
+            IntoKeys::split(alloc::vec::Vec::from(self.keys).into_boxed_slice())
+        }
+
+        #[doc = include_str!("../doc_snippets/values.md")]
+        #[must_use]
+        pub fn values(&self) -> Values<'_, K, V> {
+            Values::split(&self.values)
+        }
+
+        #[doc = include_str!("../doc_snippets/values_mut.md")]
+        #[must_use]
+        pub fn values_mut(&mut self) -> ValuesMut<'_, K, V> {
+            ValuesMut::split(&mut self.values)
+        }
+
+        #[doc = include_str!("../doc_snippets/into_values.md")]
+        #[must_use]
+        pub fn into_values(self) -> IntoValues<K, V> {
+            IntoValues::split(alloc::vec::Vec::from(self.values).into_boxed_slice())
+        }
+
+        split_primary_funcs!(@len $const_len);
+    };
+
+    (@len const_len) => {
+        #[doc = include_str!("../doc_snippets/len.md")]
         #[inline]
-        fn find_index<Q>(&self, key: &Q) -> Option<usize>
-        where
-            Q: ?Sized + Comparable<K>,
-        {
-            eytzinger_search_by(&self.entries, |entry| key.compare(&entry.0).reverse())
+        #[must_use]
+        pub const fn len(&self) -> usize {
+            self.keys.len()
         }
 
-        get_disjoint_mut_funcs!("Ord");
+        #[doc = include_str!("../doc_snippets/is_empty.md")]
+        #[inline]
+        #[must_use]
+        pub const fn is_empty(&self) -> bool {
+            self.len() == 0
+        }
+    };
+
+    (@len non_const_len) => {
+        #[doc = include_str!("../doc_snippets/len.md")]
+        #[inline]
+        #[must_use]
+        pub fn len(&self) -> usize {
+            self.keys.len()
+        }
+
+        #[doc = include_str!("../doc_snippets/is_empty.md")]
+        #[inline]
+        #[must_use]
+        pub fn is_empty(&self) -> bool {
+            self.len() == 0
+        }
     };
 }
 
 macro_rules! get_disjoint_mut_funcs {
-    ("Ord") => {
+    ("Split") => {
         #[doc = include_str!("../doc_snippets/get_disjoint_mut.md")]
         pub fn get_disjoint_mut<Q, const N: usize>(&mut self, keys: [&Q; N]) -> [Option<&mut V>; N]
         where
             Q: ?Sized + Eq + Comparable<K>,
         {
-            get_disjoint_mut_funcs!(@safe_body, self, keys, &mut self.entries);
+            get_disjoint_mut_funcs!(@safe_body, self, keys, &mut self.values,);
         }
 
         #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]
@@ -253,7 +326,7 @@ macro_rules! get_disjoint_mut_funcs {
         where
             Q: ?Sized + Comparable<K>,
         {
-            get_disjoint_mut_funcs!(@unsafe_body, self, keys, &mut self.entries);
+            get_disjoint_mut_funcs!(@unsafe_body, self, keys, &mut self.values,);
         }
     };
 
@@ -263,7 +336,7 @@ macro_rules! get_disjoint_mut_funcs {
         where
             Q: Eq + Comparable<K> + Scalar,
         {
-            get_disjoint_mut_funcs!(@safe_body, self, keys, &mut self.entries);
+            get_disjoint_mut_funcs!(@safe_body, self, keys, &mut self.entries, .1);
         }
 
         #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]
@@ -272,11 +345,11 @@ macro_rules! get_disjoint_mut_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            get_disjoint_mut_funcs!(@unsafe_body, self, keys, &mut self.entries);
+            get_disjoint_mut_funcs!(@unsafe_body, self, keys, &mut self.entries, .1);
         }
     };
 
-    (@safe_body, $self:ident, $keys:ident, $entries:expr) => {
+    (@safe_body, $self:ident, $keys:ident, $entries:expr, $($field:tt)*) => {
         if crate::utils::has_duplicates(&$keys) {
             crate::utils::cold();
             panic!("duplicate keys found");
@@ -294,30 +367,30 @@ macro_rules! get_disjoint_mut_funcs {
             }
         }
 
-        let entries: &mut [(K, V)] = $entries;
+        let entries: &mut [_] = $entries;
         let base_ptr = entries.as_mut_ptr();
         return indices.map(|opt| {
             opt.map(|idx| {
                 // SAFETY: `idx` was produced by `find_index` (so `idx < entries.len()`),
                 // all `Some(idx)` values were verified distinct above, and `base_ptr`
-                // comes from a single `&mut [(K, V)]` borrow with no intervening re-borrows.
+                // comes from a single mutable slice borrow with no intervening re-borrows.
                 #[expect(unsafe_code, reason = "Distinct in-bounds indices from a single mutable slice borrow")]
-                unsafe { &mut (*base_ptr.add(idx)).1 }
+                unsafe { &mut (*base_ptr.add(idx))$($field)* }
             })
         });
     };
 
-    (@unsafe_body, $self:ident, $keys:ident, $entries:expr) => {
+    (@unsafe_body, $self:ident, $keys:ident, $entries:expr, $($field:tt)*) => {
         let indices: [Option<usize>; N] = ::core::array::from_fn(|i| $self.find_index($keys[i]));
-        let entries: &mut [(K, V)] = $entries;
+        let entries: &mut [_] = $entries;
         let base_ptr = entries.as_mut_ptr();
         return indices.map(|opt| {
             opt.map(|idx| {
                 // SAFETY: `idx` was produced by `find_index` (so `idx < entries.len()`),
                 // the caller guarantees all keys refer to distinct entries, and `base_ptr`
-                // comes from a single `&mut [(K, V)]` borrow with no intervening re-borrows.
+                // comes from a single mutable slice borrow with no intervening re-borrows.
                 #[expect(unsafe_code, reason = "Caller-guaranteed distinct in-bounds indices from a single mutable slice borrow")]
-                unsafe { &mut (*base_ptr.add(idx)).1 }
+                unsafe { &mut (*base_ptr.add(idx))$($field)* }
             })
         });
     };
@@ -330,10 +403,10 @@ macro_rules! hash_primary_funcs {
         pub fn get<Q>(&self, key: &Q) -> Option<&V>
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             self.entries
-                .find(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
+                .find(self.hasher.hash_one(key), |entry| self.hasher.key_eq(key, &entry.0))
                 .map(|(_, v)| v)
         }
 
@@ -342,10 +415,10 @@ macro_rules! hash_primary_funcs {
         pub fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V>
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             self.entries
-                .find_mut(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
+                .find_mut(self.hasher.hash_one(key), |entry| self.hasher.key_eq(key, &entry.0))
                 .map(|(_, v)| v)
         }
 
@@ -354,10 +427,10 @@ macro_rules! hash_primary_funcs {
         pub fn get_key_value<Q>(&self, key: &Q) -> Option<(&K, &V)>
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             self.entries
-                .find(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
+                .find(self.hasher.hash_one(key), |entry| self.hasher.key_eq(key, &entry.0))
                 .map(|(k, v)| (k, v))
         }
 
@@ -367,10 +440,10 @@ macro_rules! hash_primary_funcs {
         pub fn contains_key<Q>(&self, key: &Q) -> bool
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             self.entries
-                .contains(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
+                .contains(self.hasher.hash_one(key), |entry| self.hasher.key_eq(key, &entry.0))
         }
 
         /// Returns a reference to the value corresponding to the raw UTF-8 byte slice key,
@@ -384,7 +457,7 @@ macro_rules! hash_primary_funcs {
         {
             let key = key.as_ref();
             self.entries
-                .find(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .find(self.hasher.hash_one(key), |entry| self.hasher.bytes_eq(key, entry.0.as_ref().as_bytes()))
                 .map(|(_, v)| v)
         }
 
@@ -399,7 +472,7 @@ macro_rules! hash_primary_funcs {
         {
             let key = key.as_ref();
             self.entries
-                .find_mut(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .find_mut(self.hasher.hash_one(key), |entry| self.hasher.bytes_eq(key, entry.0.as_ref().as_bytes()))
                 .map(|(_, v)| v)
         }
 
@@ -414,7 +487,7 @@ macro_rules! hash_primary_funcs {
         {
             let key = key.as_ref();
             self.entries
-                .find(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .find(self.hasher.hash_one(key), |entry| self.hasher.bytes_eq(key, entry.0.as_ref().as_bytes()))
                 .map(|(k, v)| (k, v))
         }
 
@@ -429,26 +502,26 @@ macro_rules! hash_primary_funcs {
         {
             let key = key.as_ref();
             self.entries
-                .contains(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .contains(self.hasher.hash_one(key), |entry| self.hasher.bytes_eq(key, entry.0.as_ref().as_bytes()))
         }
 
         #[inline]
         fn find_index<Q>(&self, key: &Q) -> Option<usize>
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             self.entries
-                .find_index(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
+                .find_index(self.hasher.hash_one(key), |entry| self.hasher.key_eq(key, &entry.0))
         }
 
         #[doc = include_str!("../doc_snippets/get_disjoint_mut.md")]
         pub fn get_disjoint_mut<Q, const N: usize>(&mut self, keys: [&Q; N]) -> [Option<&mut V>; N]
         where
             Q: ?Sized + Eq + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
-            get_disjoint_mut_funcs!(@safe_body, self, keys, self.entries.entries_mut());
+            get_disjoint_mut_funcs!(@safe_body, self, keys, self.entries.entries_mut(), .1);
         }
 
         #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]
@@ -456,9 +529,9 @@ macro_rules! hash_primary_funcs {
         pub unsafe fn get_disjoint_unchecked_mut<Q, const N: usize>(&mut self, keys: [&Q; N]) -> [Option<&mut V>; N]
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
-            get_disjoint_mut_funcs!(@unsafe_body, self, keys, self.entries.entries_mut());
+            get_disjoint_mut_funcs!(@unsafe_body, self, keys, self.entries.entries_mut(), .1);
         }
     };
 }
@@ -775,7 +848,7 @@ macro_rules! scan_primary_funcs {
         where
             Q: ?Sized + Eq + Equivalent<K>,
         {
-            get_disjoint_mut_funcs!(@safe_body, self, keys, &mut self.entries);
+            get_disjoint_mut_funcs!(@safe_body, self, keys, &mut self.entries, .1);
         }
 
         #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]
@@ -784,7 +857,7 @@ macro_rules! scan_primary_funcs {
         where
             Q: ?Sized + Equivalent<K>,
         {
-            get_disjoint_mut_funcs!(@unsafe_body, self, keys, &mut self.entries);
+            get_disjoint_mut_funcs!(@unsafe_body, self, keys, &mut self.entries, .1);
         }
     };
 }
@@ -819,7 +892,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
 
                 // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries: usize = unsafe { (*self.lookup.get_unchecked(index_in_lookup)).into() };
+                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
                     // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
@@ -843,7 +916,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
 
                 // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries: usize = unsafe { (*self.lookup.get_unchecked(index_in_lookup)).into() };
+                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
                     // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
@@ -867,7 +940,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
 
                 // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries: usize = unsafe { (*self.lookup.get_unchecked(index_in_lookup)).into() };
+                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
                     // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
@@ -892,7 +965,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
 
                 // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries: usize = unsafe { (*self.lookup.get_unchecked(index_in_lookup)).into() };
+                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 index_in_entries > 0
             } else {
                 false
@@ -909,7 +982,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
                 let index_in_lookup = index - self.min;
                 // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries: usize = unsafe { (*self.lookup.get_unchecked(index_in_lookup)).into() };
+                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| index_in_entries - 1)
             } else {
                 None
@@ -923,7 +996,6 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
 pub(crate) use common_primary_funcs;
 pub(crate) use debug_trait_funcs;
 pub(crate) use dense_scalar_lookup_primary_funcs;
-pub(crate) use eytzinger_search_primary_funcs;
 pub(crate) use get_disjoint_mut_funcs;
 pub(crate) use hash_primary_funcs;
 pub(crate) use index_trait_funcs;
@@ -934,17 +1006,19 @@ pub(crate) use len_trait_funcs;
 pub(crate) use map_extras_trait_funcs;
 pub(crate) use map_iteration_trait_funcs;
 pub(crate) use map_query_trait_funcs;
+pub(crate) use ordered_search_primary_funcs;
 pub(crate) use partial_eq_trait_funcs;
 pub(crate) use scan_primary_funcs;
 pub(crate) use sparse_scalar_lookup_primary_funcs;
 
 #[cfg(feature = "serde")]
 pub(crate) use serialize_trait_funcs;
+pub(crate) use split_primary_funcs;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
     use crate::hashers::BridgeHasher;
-    use crate::maps::{EytzingerSearchMap, HashMap, ScanMap};
+    use crate::maps::{HashMap, OrderedSearchMap, ScanMap};
     use alloc::vec;
     use core::cmp::Ordering;
     use core::hash::{Hash, Hasher};
@@ -990,10 +1064,10 @@ mod tests {
             .is_err()
         );
 
-        let mut eytzinger_map = EytzingerSearchMap::<i32, i32>::new(vec![(1, 10), (2, 20)]);
+        let mut ordered_map = OrderedSearchMap::<i32, i32>::new(vec![(1, 10), (2, 20)]);
         assert!(
             catch_unwind(AssertUnwindSafe(|| {
-                let _ = eytzinger_map.get_disjoint_mut([&q1, &q2]);
+                let _ = ordered_map.get_disjoint_mut([&q1, &q2]);
             }))
             .is_err()
         );

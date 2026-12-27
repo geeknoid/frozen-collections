@@ -23,7 +23,6 @@ macros = ["frozen-collections-macros"]
 emit = ["frozen-collections-core/emit"]
 
 [dependencies]
-foldhash = { workspace = true }
 frozen-collections-core = { workspace = true }
 frozen-collections-macros = { workspace = true, optional = true }
 

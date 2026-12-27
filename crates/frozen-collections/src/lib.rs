@@ -228,6 +228,9 @@
 //! - **Eytzinger Search**. For larger collections where the keys implement the [`Ord`] trait,
 //!   a cache-friendly Eytzinger search is used.
 //!
+//! - **B-Tree Search**. For larger collections where the keys implement the [`Ord`] trait and own memory, such as
+//!   structs containing strings, searching an implicit B-tree leads to even fewer cache misses.
+//!
 //! # Cargo Features
 //!
 //! You can specify the following features when you include the `frozen_collections` crate in your
@@ -249,7 +252,7 @@ pub use frozen_collections_core::traits::{Map, MapExtras, MapIteration, MapQuery
 
 #[doc(hidden)]
 pub use frozen_collections_core::traits::{
-    CollectionMagnitude, Hasher, LargeCollection, Len, MediumCollection, SmallCollection, StrBytesHasher,
+    CollectionMagnitude, Hasher, KeyEq, LargeCollection, Len, MediumCollection, SmallCollection, StrBytesHasher,
 };
 
 #[cfg(feature = "compact_str")]
@@ -1158,7 +1161,7 @@ pub mod sets {
 #[doc(hidden)]
 pub mod maps {
     pub use frozen_collections_core::maps::{
-        DenseScalarLookupMap, EytzingerSearchMap, HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, ScanMap,
+        DenseScalarLookupMap, HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, OrderedSearchMap, ScanMap,
         SparseScalarLookupMap, Values, ValuesMut,
     };
 }
@@ -1166,16 +1169,16 @@ pub mod maps {
 #[doc(hidden)]
 pub mod inline_maps {
     pub use frozen_collections_core::inline_maps::{
-        InlineDenseScalarLookupMap, InlineEytzingerSearchMap, InlineHashMap, InlineHashMapNoCollisions, InlineScanMap,
-        InlineSparseScalarLookupMap,
+        InlineDenseScalarLookupMap, InlineEytzingerSearchMap, InlineHashMap, InlineHashMapNoCollisions, InlinePerfectHashMap,
+        InlineScanMap, InlineSparseScalarLookupMap,
     };
 }
 
 #[doc(hidden)]
 pub mod inline_sets {
     pub use frozen_collections_core::inline_sets::{
-        InlineDenseScalarLookupSet, InlineEytzingerSearchSet, InlineHashSet, InlineHashSetNoCollisions, InlineScanSet,
-        InlineSparseScalarLookupSet,
+        InlineDenseScalarLookupSet, InlineEytzingerSearchSet, InlineHashSet, InlineHashSetNoCollisions, InlinePerfectHashSet,
+        InlineScanSet, InlineSparseScalarLookupSet,
     };
 }
 
@@ -1183,18 +1186,13 @@ pub mod inline_sets {
 pub mod hashers {
     pub use frozen_collections_core::hashers::{
         BridgeHasher, BytesHasher, InlineBytePositionsHasher, InlineLeftRangeHasher, InlineRightRangeHasher, InlineScalarMagicHasher,
-        LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher,
+        KeyLengthRange, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher, StableState,
     };
 }
 
 #[doc(hidden)]
 pub mod hash_tables {
-    pub use frozen_collections_core::hash_tables::{HashTableSlot, InlineHashTable, InlineHashTableNoCollisions};
-}
-
-#[doc(hidden)]
-pub mod foldhash {
-    pub use foldhash::fast::FixedState;
+    pub use frozen_collections_core::hash_tables::{HashTableSlot, InlineHashTable, InlineHashTableNoCollisions, InlinePerfectHashTable};
 }
 
 pub use frozen_collections_core::DefaultBuildHasher;

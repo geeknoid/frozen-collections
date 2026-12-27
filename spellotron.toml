@@ -1,6 +1,3 @@
-[files]
-exclude = ["RESEARCH.md"]
-
 [vocabulary]
 domain-vocabularies = ["code", "rust"]
 words = [
@@ -26,6 +23,7 @@ words = [
     "miri",
     "misprediction",
     "ord",
+    "Orson",
     "perf",
     "prefetches",
     "prefetching",

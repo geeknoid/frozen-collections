@@ -1,9 +1,9 @@
 //! Implementation of inline eytzinger search map.
 
 use crate::maps::decl_macros::{
-    common_primary_funcs, debug_trait_funcs, eytzinger_search_primary_funcs, get_disjoint_mut_funcs, index_trait_funcs,
-    into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs,
-    map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
+    debug_trait_funcs, get_disjoint_mut_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs,
+    into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs,
+    ordered_search_primary_funcs, partial_eq_trait_funcs, split_primary_funcs,
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
 use crate::traits::{Len, Map, MapExtras, MapIteration, MapQuery};
@@ -35,7 +35,11 @@ use {
 /// - `SZ`: The number of entries in the map.
 #[derive(Clone)]
 pub struct InlineEytzingerSearchMap<K, V, const SZ: usize> {
-    entries: [(K, V); SZ],
+    // Keys and values are kept apart so that searching only pulls keys into the cache.
+    keys: [K; SZ],
+
+    // The value for `keys[i]` is at `values[i]`.
+    values: [V; SZ],
 }
 
 impl<K, V, const SZ: usize> InlineEytzingerSearchMap<K, V, SZ> {
@@ -51,11 +55,8 @@ impl<K, V, const SZ: usize> InlineEytzingerSearchMap<K, V, SZ> {
     {
         let mut entries = SortedAndDeduppedVec::new(entries, |x, y| x.0.cmp(&y.0)).into_vec();
         eytzinger_layout(&mut entries);
-        Self::new_raw(
-            entries
-                .try_into()
-                .unwrap_or_else(|_| unreachable!("cannot convert to array: length mismatch")),
-        )
+        let (keys, values): (Vec<K>, Vec<V>) = entries.into_iter().unzip();
+        Self::new_raw(Self::into_array(keys), Self::into_array(values))
     }
 
     /// Creates a frozen map.
@@ -63,17 +64,33 @@ impl<K, V, const SZ: usize> InlineEytzingerSearchMap<K, V, SZ> {
     /// # Expectations
     ///
     /// Callers must ensure:
-    /// - Entries are arranged according to the Eytzinger layout.
-    /// - Entries are deduplicated.
+    /// - Keys are arranged according to the Eytzinger layout.
+    /// - Keys are deduplicated.
+    /// - Each value is at the same position as its key.
     #[must_use]
-    pub const fn new_raw(eytzinger_layout_dedupped_entries: [(K, V); SZ]) -> Self {
+    pub const fn new_raw(eytzinger_layout_dedupped_keys: [K; SZ], values: [V; SZ]) -> Self {
         Self {
-            entries: eytzinger_layout_dedupped_entries,
+            keys: eytzinger_layout_dedupped_keys,
+            values,
         }
     }
 
-    eytzinger_search_primary_funcs!();
-    common_primary_funcs!(const_len, entries);
+    fn into_array<T>(items: Vec<T>) -> [T; SZ] {
+        items
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("cannot convert to array: length mismatch"))
+    }
+
+    ordered_search_primary_funcs!();
+
+    #[inline]
+    fn find_index<Q>(&self, key: &Q) -> Option<usize>
+    where
+        Q: ?Sized + Comparable<K>,
+    {
+        eytzinger_search_by(&self.keys, |k| key.compare(k).reverse())
+    }
+    split_primary_funcs!(const_len);
 }
 
 impl<K, V, Q, const SZ: usize> Map<K, V, Q> for InlineEytzingerSearchMap<K, V, SZ> where Q: ?Sized + Comparable<K> {}
@@ -188,7 +205,7 @@ mod tests {
     use alloc::vec;
 
     #[test]
-    fn new_deduplicates_and_builds_eytzinger_map() {
+    fn new_deduplicates_and_builds_eytzinger_layout() {
         let map: InlineEytzingerSearchMap<i32, i32, 3> = InlineEytzingerSearchMap::new(vec![(3, 30), (1, 10), (2, 20), (1, 11)]);
         assert_eq!(map.len(), 3);
         assert_eq!(map.get(&1), Some(&11));

@@ -135,20 +135,8 @@ const SUITES: &[Suite] = &[
 
 #[derive(Clone)]
 struct Evidence {
-    command: String,
-    host: Host,
     toolchain: Toolchain,
     tools: Tools,
-    source: Source,
-}
-
-#[derive(Clone)]
-struct Host {
-    hostname: String,
-    platform: String,
-    machine: String,
-    cpu_model: String,
-    logical_cpus: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -162,12 +150,6 @@ struct Toolchain {
 struct Tools {
     valgrind: String,
     gungraun_runner: String,
-}
-
-#[derive(Clone)]
-struct Source {
-    revision: String,
-    tree_clean: bool,
 }
 
 struct Artifact {
@@ -255,7 +237,7 @@ fn usage() -> String {
      \n\
      \x20 (no flags)     measure every suite from a clean tree, then write BENCHMARKS.md\n\
      \x20 --output PATH  write the report to a different path\n\
-     \x20 --allow-dirty  measure uncommitted changes; the report notes that the tree was dirty"
+     \x20 --allow-dirty  measure uncommitted changes"
         .to_string()
 }
 
@@ -298,7 +280,6 @@ fn collect(workspace_root: &Path, allow_dirty: bool) -> Result<Artifact, String>
                 .to_string(),
         );
     }
-    let tree_clean = dirty.is_empty();
     let tools = check_prerequisites(workspace_root)?;
 
     println!("measuring Callgrind instruction counts across all 4 benchmark targets...");
@@ -308,7 +289,7 @@ fn collect(workspace_root: &Path, allow_dirty: bool) -> Result<Artifact, String>
         run_bench(workspace_root, bench)?;
     }
 
-    let evidence = collect_evidence(workspace_root, "scripts/perf_report.rs", tools, tree_clean)?;
+    let evidence = collect_evidence(workspace_root, tools)?;
     let instructions = collect_instructions(workspace_root)?;
 
     Ok(Artifact {
@@ -386,12 +367,7 @@ where
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-fn collect_evidence(
-    workspace_root: &Path,
-    command: &str,
-    tools: Tools,
-    tree_clean: bool,
-) -> Result<Evidence, String> {
+fn collect_evidence(workspace_root: &Path, tools: Tools) -> Result<Evidence, String> {
     let rustc_verbose = command_output(workspace_root, "rustc", ["-Vv"])?;
     let mut target = String::from("unknown");
     for line in rustc_verbose.lines().skip(1) {
@@ -400,14 +376,6 @@ fn collect_evidence(
         }
     }
     Ok(Evidence {
-        command: command.to_string(),
-        host: Host {
-            hostname: command_output(workspace_root, "uname", ["-n"])?,
-            platform: command_output(workspace_root, "uname", ["-sr"])?,
-            machine: command_output(workspace_root, "uname", ["-m"])?,
-            cpu_model: cpu_model(),
-            logical_cpus: std::thread::available_parallelism().ok().map(usize::from),
-        },
         toolchain: Toolchain {
             version: rustc_verbose
                 .lines()
@@ -418,23 +386,7 @@ fn collect_evidence(
             target,
         },
         tools,
-        source: Source {
-            revision: command_output(workspace_root, "git", ["rev-parse", "HEAD"])?,
-            tree_clean,
-        },
     })
-}
-
-fn cpu_model() -> String {
-    fs::read_to_string("/proc/cpuinfo")
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .find(|line| line.to_ascii_lowercase().starts_with("model name"))
-                .and_then(|line| line.split_once(':'))
-                .map(|(_, model)| model.trim().to_string())
-        })
-        .unwrap_or_else(|| "unknown".to_string())
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, String> {
@@ -505,21 +457,10 @@ fn format_u64(value: u64) -> String {
     out.chars().rev().collect()
 }
 
-fn format_cell(total_ir: u64, baseline_ir: u64, probes: u64, is_baseline: bool) -> String {
+fn format_cell(total_ir: u64, baseline_ir: u64, probes: u64) -> String {
     let per_lookup = total_ir as f64 / probes as f64;
-    if is_baseline {
-        format!("{per_lookup:.1} Ir (1.00x)")
-    } else if total_ir == 0 {
-        format!("{per_lookup:.1} Ir")
-    } else {
-        let ratio = baseline_ir as f64 / total_ir as f64;
-        if ratio >= 1.0 {
-            format!("{per_lookup:.1} Ir ({ratio:.2}x fewer)")
-        } else {
-            let slower = total_ir as f64 / baseline_ir as f64;
-            format!("{per_lookup:.1} Ir ({slower:.2}x more)")
-        }
-    }
+    let percentage = total_ir as f64 / baseline_ir as f64 * 100.0;
+    format!("{per_lookup:.1} Ir ({percentage:.0}%)")
 }
 
 fn render(artifact: &Artifact) -> Result<String, String> {
@@ -550,7 +491,7 @@ fn render(artifact: &Artifact) -> Result<String, String> {
     .unwrap();
     writeln!(
         out,
-        "Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the ratio relative to the canonical standard collection in the first column. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across builds (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.\n"
+        "Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the percentage of what the canonical standard collection in the first column needs. For example, 25% means a quarter of the instructions. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across builds (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.\n"
     )
     .unwrap();
     writeln!(
@@ -560,19 +501,6 @@ fn render(artifact: &Artifact) -> Result<String, String> {
     .unwrap();
 
     writeln!(out, "## Environment\n").unwrap();
-    writeln!(out, "- **Command:** `{}`", ev.command).unwrap();
-    writeln!(
-        out,
-        "- **Host:** `{}` ({}, {} logical CPUs, `{}`, `{}`)",
-        ev.host.hostname,
-        ev.host.cpu_model,
-        ev.host
-            .logical_cpus
-            .map_or_else(|| "unknown".to_string(), |n| n.to_string()),
-        ev.host.platform,
-        ev.host.machine
-    )
-    .unwrap();
     writeln!(
         out,
         "- **Rust toolchain:** `{}` (`{}`); target `{}`",
@@ -581,22 +509,10 @@ fn render(artifact: &Artifact) -> Result<String, String> {
     .unwrap();
     writeln!(
         out,
-        "- **Measurement tools:** `{}`, `{}`",
+        "- **Measurement tools:** `{}`, `{}`\n",
         ev.tools.valgrind, ev.tools.gungraun_runner
     )
     .unwrap();
-    let cleanliness = if ev.source.tree_clean {
-        "clean working tree"
-    } else {
-        "uncommitted changes present"
-    };
-    writeln!(
-        out,
-        "- **Source:** revision `{}` ({cleanliness})\n",
-        ev.source.revision
-    )
-    .unwrap();
-
     writeln!(out, "## Benchmark Results\n").unwrap();
 
     for suite in SUITES {
@@ -635,7 +551,7 @@ fn render(artifact: &Artifact) -> Result<String, String> {
                         suite.group
                     )
                 })?;
-                let cell = format_cell(total_ir, baseline_ir, probes, variant == suite.baseline);
+                let cell = format_cell(total_ir, baseline_ir, probes);
                 write!(out, " | {cell}").unwrap();
             }
             writeln!(out, " |").unwrap();

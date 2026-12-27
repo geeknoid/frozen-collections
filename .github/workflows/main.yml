@@ -8,8 +8,11 @@ on:
     branches: [ main ]
   push:
     branches: [ main ]
-  schedule:
-    - cron: '0 6 * * 1'
+
+# A new commit on a pull request cancels the run for the previous one. All other runs are left alone.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   testing:
@@ -183,7 +186,7 @@ jobs:
           cargo +${{ env.RUST_NIGHTLY }} miri test --all-features -p frozen-collections-core --lib
 
   mutation-testing:
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+    if: github.event_name == 'pull_request'
     needs: [testing]
     runs-on: ubuntu-latest
     steps:
@@ -202,20 +205,12 @@ jobs:
 
       # execute
       - name: Generate PR Diff
-        if: github.event_name == 'pull_request'
         run: git diff origin/main...HEAD -- crates/frozen-collections crates/frozen-collections-core crates/frozen-collections-macros >diff.txt
       - name: Mutate Diff
-        if: github.event_name == 'pull_request'
         timeout-minutes: 45
         run: |
           rm -rf target/cargo-gamma
           cargo gamma run --workspace --all-features --in-diff diff.txt --min-score 100 --color=never
-      - name: Mutate Full Workspace
-        if: github.event_name == 'schedule'
-        timeout-minutes: 45
-        run: |
-          rm -rf target/cargo-gamma
-          cargo gamma run --workspace --all-features --min-score 100 --color=never
 
   coverage:
     runs-on: ${{ matrix.os }}

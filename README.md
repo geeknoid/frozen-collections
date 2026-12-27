@@ -265,6 +265,9 @@ The available implementation strategies are:
 - **Eytzinger Search**. For larger collections where the keys implement the [`Ord`](https://doc.rust-lang.org/std/cmp/trait.Ord.html) trait,
 a cache-friendly Eytzinger search is used.
 
+- **B-Tree Search**. For larger collections where the keys implement the [`Ord`](https://doc.rust-lang.org/std/cmp/trait.Ord.html) trait and own memory, such as
+  structs containing strings, searching an implicit B-tree leads to even fewer cache misses.
+
 ## Cargo Features
 
 You can specify the following features when you include the `frozen_collections` crate in your

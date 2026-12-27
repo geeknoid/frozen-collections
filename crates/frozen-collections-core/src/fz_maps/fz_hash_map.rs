@@ -6,7 +6,7 @@ use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs,
     len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
 };
-use crate::maps::{HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
+use crate::maps::{HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, PerfectHashMap, Values, ValuesMut};
 use crate::traits::{LargeCollection, Len, Map, MapExtras, MapIteration, MapQuery};
 use crate::utils::DeduppedVec;
 use core::fmt::{Debug, Formatter, Result};
@@ -26,6 +26,41 @@ use {
     serde::{Deserialize, Deserializer, Serialize, Serializer},
 };
 
+#[derive(Clone)]
+enum MapTypes<K, V, BH> {
+    Perfect(PerfectHashMap<K, V, LargeCollection, BridgeHasher<BH>>),
+
+    /// Used when the hash codes don't allow for perfect hashing.
+    Hash(HashMap<K, V, LargeCollection, BridgeHasher<BH>>),
+}
+
+macro_rules! dispatch_map {
+    ($self:expr, $m:ident => $body:expr) => {
+        match $self {
+            MapTypes::Perfect($m) => $body,
+            MapTypes::Hash($m) => $body,
+        }
+    };
+}
+
+/// Dispatches a lookup.
+///
+/// Keeping the rarely used code out of the way lets the compiler inline hashing into the other case.
+macro_rules! dispatch_lookup {
+    ($self:expr, $m:ident => $body:expr) => {
+        match $self {
+            MapTypes::Perfect($m) => $body,
+            MapTypes::Hash($m) => out_of_line(move || $body),
+        }
+    };
+}
+
+#[cold]
+#[inline(never)]
+fn out_of_line<R>(func: impl FnOnce() -> R) -> R {
+    func()
+}
+
 /// A map optimized for fast read access with hashable keys.
 ///
 #[doc = include_str!("../doc_snippets/about.md")]
@@ -41,7 +76,7 @@ use {
 /// this type as they generally perform better.
 #[derive(Clone)]
 pub struct FzHashMap<K, V, BH = DefaultBuildHasher> {
-    map_impl: HashMap<K, V, LargeCollection, BridgeHasher<BH>>,
+    map_impl: MapTypes<K, V, BH>,
 }
 
 impl<K, V> FzHashMap<K, V, DefaultBuildHasher> {
@@ -63,10 +98,7 @@ where
     /// Creates a frozen map which uses the given hash builder to hash keys.
     #[doc = include_str!("../doc_snippets/duplicate_keys.md")]
     #[must_use]
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "Guaranteed not to panic because the map is a LargeCollection"
-    )]
+    #[expect(clippy::missing_panics_doc, reason = "Only panics with more than u32::MAX entries")]
     pub fn with_hasher(entries: Vec<(K, V)>, bh: BH) -> Self
     where
         K: Eq + Hash,
@@ -74,7 +106,10 @@ where
         let entries = DeduppedVec::using_hash(entries, |x| bh.hash_one(&x.0), |x, y| x.0 == y.0);
 
         Self {
-            map_impl: HashMap::from_dedupped(entries, BridgeHasher::new(bh)).expect("failed to create hash map"),
+            map_impl: match PerfectHashMap::from_dedupped(entries, BridgeHasher::new(bh)) {
+                Ok(map) => MapTypes::Perfect(map),
+                Err((entries, hasher)) => MapTypes::Hash(HashMap::from_dedupped(entries, hasher).expect("failed to create hash map")),
+            },
         }
     }
 
@@ -85,7 +120,7 @@ where
     where
         Q: ?Sized + Hash + Equivalent<K>,
     {
-        self.map_impl.get(key)
+        dispatch_lookup!(&self.map_impl, m => m.get(key))
     }
 
     #[doc = include_str!("../doc_snippets/get_mut.md")]
@@ -95,7 +130,7 @@ where
     where
         Q: ?Sized + Hash + Equivalent<K>,
     {
-        self.map_impl.get_mut(key)
+        dispatch_lookup!(&mut self.map_impl, m => m.get_mut(key))
     }
 
     #[doc = include_str!("../doc_snippets/get_key_value.md")]
@@ -105,7 +140,7 @@ where
     where
         Q: ?Sized + Hash + Equivalent<K>,
     {
-        self.map_impl.get_key_value(key)
+        dispatch_lookup!(&self.map_impl, m => m.get_key_value(key))
     }
 
     #[doc = include_str!("../doc_snippets/contains_key.md")]
@@ -115,7 +150,7 @@ where
     where
         Q: ?Sized + Hash + Equivalent<K>,
     {
-        self.map_impl.contains_key(key)
+        dispatch_lookup!(&self.map_impl, m => m.contains_key(key))
     }
 
     #[doc = include_str!("../doc_snippets/get_disjoint_mut.md")]
@@ -124,7 +159,7 @@ where
     where
         Q: ?Sized + Hash + Eq + Equivalent<K>,
     {
-        self.map_impl.get_disjoint_mut(keys)
+        dispatch_map!(&mut self.map_impl, m => m.get_disjoint_mut(keys))
     }
 
     #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]
@@ -135,68 +170,68 @@ where
         Q: ?Sized + Hash + Equivalent<K>,
     {
         // SAFETY: The caller must ensure that the keys are disjoint and valid for the map.
-        unsafe { self.map_impl.get_disjoint_unchecked_mut(keys) }
+        dispatch_map!(&mut self.map_impl, m => unsafe { m.get_disjoint_unchecked_mut(keys) })
     }
 
     #[doc = include_str!("../doc_snippets/len.md")]
     #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
-        self.map_impl.len()
+        dispatch_map!(&self.map_impl, m => m.len())
     }
 
     #[doc = include_str!("../doc_snippets/is_empty.md")]
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.map_impl.is_empty()
+        dispatch_map!(&self.map_impl, m => m.is_empty())
     }
 
     #[doc = include_str!("../doc_snippets/iter.md")]
     #[must_use]
     pub fn iter(&self) -> Iter<'_, K, V> {
-        self.map_impl.iter()
+        dispatch_map!(&self.map_impl, m => m.iter())
     }
 
     #[doc = include_str!("../doc_snippets/iter_mut.md")]
     #[must_use]
     pub fn iter_mut(&mut self) -> IterMut<'_, K, V> {
-        self.map_impl.iter_mut()
+        dispatch_map!(&mut self.map_impl, m => m.iter_mut())
     }
 
     #[must_use]
     fn into_iter(self) -> IntoIter<K, V> {
-        self.map_impl.into_iter()
+        dispatch_map!(self.map_impl, m => m.into_iter())
     }
 
     #[doc = include_str!("../doc_snippets/keys.md")]
     #[must_use]
     pub fn keys(&self) -> Keys<'_, K, V> {
-        self.map_impl.keys()
+        dispatch_map!(&self.map_impl, m => m.keys())
     }
 
     #[doc = include_str!("../doc_snippets/into_keys.md")]
     #[must_use]
     pub fn into_keys(self) -> IntoKeys<K, V> {
-        self.map_impl.into_keys()
+        dispatch_map!(self.map_impl, m => m.into_keys())
     }
 
     #[doc = include_str!("../doc_snippets/values.md")]
     #[must_use]
     pub fn values(&self) -> Values<'_, K, V> {
-        self.map_impl.values()
+        dispatch_map!(&self.map_impl, m => m.values())
     }
 
     #[doc = include_str!("../doc_snippets/values_mut.md")]
     #[must_use]
     pub fn values_mut(&mut self) -> ValuesMut<'_, K, V> {
-        self.map_impl.values_mut()
+        dispatch_map!(&mut self.map_impl, m => m.values_mut())
     }
 
     #[doc = include_str!("../doc_snippets/into_values.md")]
     #[must_use]
     pub fn into_values(self) -> IntoValues<K, V> {
-        self.map_impl.into_values()
+        dispatch_map!(self.map_impl, m => m.into_values())
     }
 }
 
@@ -206,7 +241,7 @@ where
 {
     fn default() -> Self {
         Self {
-            map_impl: HashMap::default(),
+            map_impl: MapTypes::Hash(HashMap::default()),
         }
     }
 }
@@ -428,5 +463,86 @@ mod tests {
 
         let err = FzHashMap::<i32, i32>::deserialize(MapDeserializer::<_, DeError>::new([(1_i32, "bad")].into_iter())).unwrap_err();
         assert!(format!("{err}").contains("invalid type"));
+    }
+}
+
+#[cfg(test)]
+mod hashing_tests {
+    use super::*;
+    use foldhash::fast::FixedState;
+
+    /// Produces hash codes whose upper bits are always zero.
+    #[derive(Clone, Default)]
+    struct WeakState;
+
+    struct WeakHasher(foldhash::fast::FoldHasher<'static>);
+
+    impl BuildHasher for WeakState {
+        type Hasher = WeakHasher;
+
+        fn build_hasher(&self) -> WeakHasher {
+            WeakHasher(FixedState::with_seed(1).build_hasher())
+        }
+    }
+
+    impl core::hash::Hasher for WeakHasher {
+        fn finish(&self) -> u64 {
+            self.0.finish() >> 32
+        }
+
+        fn write(&mut self, bytes: &[u8]) {
+            self.0.write(bytes);
+        }
+    }
+
+    fn check<BH: BuildHasher + Clone>(bh: &BH, expect_perfect: bool) {
+        for len in [13, 20, 300] {
+            let mut map = FzHashMap::with_hasher((0..len).map(|i| (i, i + 1)).collect(), bh.clone());
+            assert_eq!(matches!(map.map_impl, MapTypes::Perfect(_)), expect_perfect);
+            assert_eq!(map.len(), len);
+            assert!(!map.is_empty());
+
+            for key in 0..len * 2 {
+                let mut value = (key < len).then_some(key + 1);
+                assert_eq!(map.get(&key), value.as_ref());
+                assert_eq!(map.get_key_value(&key), value.as_ref().map(|value| (&key, value)));
+                assert_eq!(map.contains_key(&key), value.is_some());
+                assert_eq!(map.get_mut(&key), value.as_mut());
+            }
+
+            for value in map.values_mut() {
+                *value += 1;
+            }
+            for (_, value) in &mut map {
+                *value += 1;
+            }
+            assert_eq!(map.get_disjoint_mut([&3, &len, &5]), [Some(&mut 6), None, Some(&mut 8)]);
+
+            let sorted = |values: Vec<usize>| {
+                let mut values = values;
+                values.sort_unstable();
+                values
+            };
+            let keys: Vec<_> = (0..len).collect();
+            let values: Vec<_> = (3..len + 3).collect();
+            let copy = map.clone();
+            assert_eq!(copy, map);
+            assert_eq!(sorted(map.iter().map(|x| *x.0).collect()), keys);
+            assert_eq!(sorted(map.keys().copied().collect()), keys);
+            assert_eq!(sorted(map.values().copied().collect()), values);
+            assert_eq!(sorted(map.clone().into_iter().map(|x| x.1).collect()), values);
+            assert_eq!(sorted(map.clone().into_keys().collect()), keys);
+            assert_eq!(sorted(map.into_values().collect()), values);
+        }
+    }
+
+    #[test]
+    fn uses_perfect_hashing_for_good_hash_codes() {
+        check(&FixedState::with_seed(1), true);
+    }
+
+    #[test]
+    fn uses_a_regular_table_for_weak_hash_codes() {
+        check(&WeakState, false);
     }
 }

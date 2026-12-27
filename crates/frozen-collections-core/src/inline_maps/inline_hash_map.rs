@@ -8,7 +8,7 @@ use crate::maps::decl_macros::{
     map_query_trait_funcs, partial_eq_trait_funcs,
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
-use crate::traits::{CollectionMagnitude, Hasher, Len, Map, MapExtras, MapIteration, MapQuery, SmallCollection, StrBytesHasher};
+use crate::traits::{CollectionMagnitude, KeyEq, Len, Map, MapExtras, MapIteration, MapQuery, SmallCollection, StrBytesHasher};
 use core::fmt::{Debug, Formatter, Result};
 use core::ops::Index;
 use equivalent::Equivalent;
@@ -58,7 +58,7 @@ impl<K, V, Q, const SZ: usize, const NHS: usize, CM, H> Map<K, V, Q> for InlineH
 where
     CM: CollectionMagnitude,
     Q: ?Sized + Equivalent<K>,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
 }
 
@@ -66,7 +66,7 @@ impl<K, V, Q, const SZ: usize, const NHS: usize, CM, H> MapExtras<K, V, Q> for I
 where
     CM: CollectionMagnitude,
     Q: ?Sized + Equivalent<K>,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
     map_extras_trait_funcs!();
 }
@@ -75,7 +75,7 @@ impl<K, V, Q, const SZ: usize, const NHS: usize, CM, H> MapQuery<Q, V> for Inlin
 where
     CM: CollectionMagnitude,
     Q: ?Sized + Equivalent<K>,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
     map_query_trait_funcs!();
 }
@@ -138,7 +138,7 @@ impl<Q, K, V, const SZ: usize, const NHS: usize, CM, H> Index<&Q> for InlineHash
 where
     CM: CollectionMagnitude,
     Q: ?Sized + Equivalent<K>,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
     index_trait_funcs!();
 }
@@ -170,7 +170,7 @@ where
     V: PartialEq,
     CM: CollectionMagnitude,
     MT: MapQuery<K, V>,
-    H: Hasher<K>,
+    H: KeyEq<K, K>,
 {
     partial_eq_trait_funcs!();
 }
@@ -180,7 +180,7 @@ where
     K: Eq,
     CM: CollectionMagnitude,
     V: Eq,
-    H: Hasher<K>,
+    H: KeyEq<K, K>,
 {
 }
 

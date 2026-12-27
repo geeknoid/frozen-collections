@@ -9,8 +9,11 @@ use hashbrown::HashSet as HashbrownSet;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
+/// The number of keys per duplicate we tolerate, such that 5% duplicates are acceptable.
+const ACCEPTABLE_DUPLICATE_RATIO: usize = 20;
+
 /// How to treat keys which are slices for the best performance.
-#[derive(PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum SliceKeyAnalysisResult {
     /// No special optimization possible.
     General,
@@ -49,16 +52,23 @@ where
 
     if result == SliceKeyAnalysisResult::General {
         // if we can't use slice lengths, look for suitable subslices
-        analyze_subslices(&keys, bh)
+        analyze_subslices(&keys, bh, keys.len() / ACCEPTABLE_DUPLICATE_RATIO)
     } else {
         result
     }
 }
 
+/// Look for the shortest subslice which is different for every key.
+pub(crate) fn find_unique_subslices<K, BH>(keys: &[&[K]], bh: &BH) -> SliceKeyAnalysisResult
+where
+    K: Hash + Eq,
+    BH: BuildHasher,
+{
+    analyze_subslices(keys, bh, 0)
+}
+
 /// See if we can use slice lengths instead of hashing
 fn analyze_lengths<T>(keys: &[&[T]]) -> SliceKeyAnalysisResult {
-    const ACCEPTABLE_DUPLICATE_RATIO: usize = 20; // 5% duplicates are acceptable
-
     let max_identical = keys.len() / ACCEPTABLE_DUPLICATE_RATIO;
     let mut lengths = HashbrownMap::<usize, usize>::new();
     for s in keys {
@@ -78,14 +88,13 @@ fn analyze_lengths<T>(keys: &[&[T]]) -> SliceKeyAnalysisResult {
 }
 
 /// See if we can use subslices to reduce the time spent hashing
-fn analyze_subslices<T, BH>(keys: &[&[T]], bh: &BH) -> SliceKeyAnalysisResult
+fn analyze_subslices<T, BH>(keys: &[&[T]], bh: &BH, acceptable_hash_collisions: usize) -> SliceKeyAnalysisResult
 where
     T: Hash + Eq,
     BH: BuildHasher,
 {
     // constrain the amount of work we do in this code
     const MAX_SUBSLICE_LENGTH_LIMIT: usize = 16;
-    const ACCEPTABLE_DUPLICATE_RATIO: usize = 20; // 5% duplicates are acceptable
     const MAX_OFFSET_PROBES: usize = 64;
 
     // #[gamma::skip(cond.always_false, tag = "equivalent", reason = "When keys is empty, prefix_len and suffix_len remain usize::MAX > min_len - subslice_len, so no inner loop executes and General is returned")]
@@ -130,9 +139,6 @@ where
             }
         }
     }
-
-    // tolerate a certain number of hash collisions on subslices
-    let acceptable_hash_collisions = keys.len() / ACCEPTABLE_DUPLICATE_RATIO;
 
     // this set is reused for each call to is_sufficiently_unique
     let mut set = HashbrownSet::with_capacity(keys.len());
@@ -254,10 +260,16 @@ where
 /// contiguous subslice works (e.g., mixed short/long keys or scattered differing bytes).
 #[cfg(any(feature = "emit", feature = "macros", test))]
 pub(crate) fn find_byte_positions(keys: &[&[u8]]) -> Option<([usize; 4], usize, u64)> {
+    const MAGIC_MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    find_byte_positions_with(keys, keys.len() / ACCEPTABLE_DUPLICATE_RATIO).map(|(positions, count)| (positions, count, MAGIC_MUL))
+}
+
+/// Greedily selects 1 to 4 non-contiguous byte positions (combined with key length), tolerating the given number of duplicates.
+#[cfg(any(feature = "emit", feature = "macros", test))]
+pub(crate) fn find_byte_positions_with(keys: &[&[u8]], acceptable: usize) -> Option<([usize; 4], usize)> {
     const MAX_POSITIONS: usize = 4;
     const MAX_CANDIDATE_OFFSET: usize = 64;
-    const ACCEPTABLE_DUPLICATE_RATIO: usize = 20;
-    const MAGIC_MUL: u64 = 0x9E37_79B9_7F4A_7C15;
 
     let max_len = keys.iter().map(|k| k.len()).max()?;
     let max_offset = max_len.min(MAX_CANDIDATE_OFFSET);
@@ -268,7 +280,6 @@ pub(crate) fn find_byte_positions(keys: &[&[u8]]) -> Option<([usize; 4], usize, 
         return None;
     }
 
-    let acceptable = keys.len() / ACCEPTABLE_DUPLICATE_RATIO;
     // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "Bits 32..64 and 33..64 are both disjoint from the 4 packed bytes (bits 0..32) and packed is only tested for equality in seen, so << 33 is equivalent for all keys shorter than 2^31 bytes")]
     let mut packed: Vec<u64> = keys.iter().map(|k| (k.len() as u64) << 32).collect();
     let mut seen = HashbrownSet::with_capacity(keys.len());
@@ -339,7 +350,7 @@ pub(crate) fn find_byte_positions(keys: &[&[u8]]) -> Option<([usize; 4], usize, 
 
         if current_collisions <= acceptable {
             if count < max_len {
-                return Some((positions, count, MAGIC_MUL));
+                return Some((positions, count));
             }
             return None;
         }
@@ -485,7 +496,7 @@ mod tests {
     #[test]
     fn empty_subslices() {
         let keys: &[&[u8]] = &[];
-        assert_eq!(analyze_subslices(keys, &RandomState::default()), SliceKeyAnalysisResult::General);
+        assert_eq!(analyze_subslices(keys, &RandomState::default(), 0), SliceKeyAnalysisResult::General);
     }
 
     #[test]
@@ -808,5 +819,23 @@ mod tests {
         // must not break early on non-zero collisions.
         let best_after_partial: &[&[u8]] = &[b"a0x", b"a1x", b"b2x", b"c3x"];
         assert_eq!(find_byte_positions(best_after_partial), Some(([1, 0, 0, 0], 1, MAGIC_MUL)));
+    }
+
+    #[cfg(any(feature = "emit", feature = "macros"))]
+    #[test]
+    fn unique_variants_do_not_tolerate_duplicates() {
+        // the last two keys share the same first byte
+        let keys: Vec<[u8; 3]> = (0..40u8).map(|i| [i.min(38), i % 2, 0xff]).collect();
+        let keys: Vec<&[u8]> = keys.iter().map(<[u8; 3]>::as_slice).collect();
+        let bh = RandomState::default();
+
+        assert_eq!(
+            analyze_slice_keys(keys.iter().copied(), &bh),
+            SliceKeyAnalysisResult::LeftHandSubslice(0..1)
+        );
+        assert_eq!(find_unique_subslices(&keys, &bh), SliceKeyAnalysisResult::LeftHandSubslice(0..2));
+
+        assert_eq!(find_byte_positions(&keys).map(|(p, c, _)| (p, c)), Some(([0, 0, 0, 0], 1)));
+        assert_eq!(find_byte_positions_with(&keys, 0), Some(([0, 1, 0, 0], 2)));
     }
 }

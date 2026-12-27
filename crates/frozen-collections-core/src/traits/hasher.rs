@@ -41,4 +41,10 @@ where
 /// let map = HashMap::<_, _, SmallCollection, _>::with_hasher(vec![("a", 1)], <BridgeHasher>::default()).unwrap();
 /// assert_eq!(map.get_bytes(b"a"), Some(&1));
 /// ```
-pub trait StrBytesHasher: Hasher<[u8]> {}
+pub trait StrBytesHasher: Hasher<[u8]> {
+    /// Returns whether the bytes of a lookup key match the bytes of a key stored in a collection.
+    #[inline]
+    fn bytes_eq(&self, lookup: &[u8], stored: &[u8]) -> bool {
+        lookup == stored
+    }
+}

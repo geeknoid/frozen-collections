@@ -13,6 +13,11 @@ pub(crate) struct DeduppedVec<T> {
 }
 
 impl<T> DeduppedVec<T> {
+    /// Wraps entries which are known to be free of duplicates.
+    pub(crate) const fn from_unique(entries: Vec<T>) -> Self {
+        Self { inner: entries }
+    }
+
     pub(crate) fn using_eq(mut entries: Vec<T>, cmp: impl Fn(&T, &T) -> bool) -> Self {
         let mut write = 0;
         for read in 0..entries.len() {

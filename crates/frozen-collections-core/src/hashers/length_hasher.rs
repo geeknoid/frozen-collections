@@ -37,6 +37,8 @@ where
 
 impl StrBytesHasher for LengthHasher {}
 
+crate::traits::impl_key_eq_using_equivalent!([] LengthHasher);
+
 #[cfg(test)]
 mod tests {
     use super::*;

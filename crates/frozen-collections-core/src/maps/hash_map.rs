@@ -8,7 +8,7 @@ use crate::maps::decl_macros::{
     map_query_trait_funcs, partial_eq_trait_funcs,
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
-use crate::traits::{CollectionMagnitude, Hasher, Len, Map, MapExtras, MapIteration, MapQuery, SmallCollection, StrBytesHasher};
+use crate::traits::{CollectionMagnitude, Hasher, KeyEq, Len, Map, MapExtras, MapIteration, MapQuery, SmallCollection, StrBytesHasher};
 use crate::utils::DeduppedVec;
 use core::fmt::{Debug, Formatter, Result};
 use core::ops::Index;
@@ -30,7 +30,6 @@ use {
 #[doc = include_str!("../doc_snippets/about.md")]
 #[doc = include_str!("../doc_snippets/hash_warning.md")]
 ///
-#[derive(Clone)]
 pub struct HashMap<K, V, CM = SmallCollection, H = BridgeHasher> {
     entries: HashTable<(K, V), CM>,
     hasher: H,
@@ -65,16 +64,67 @@ where
     where
         H: Hasher<K>,
     {
+        Self::from_dedupped_with_num_hash_slots(entries, hasher, None)
+    }
+
+    /// Creates a frozen map with a specific number of hash slots, or with a suitable number if `None`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the number of entries in the vector exceeds the magnitude of the collection as
+    /// specified by the `CM` generic argument.
+    pub(crate) fn from_dedupped_with_num_hash_slots(
+        entries: DeduppedVec<(K, V)>,
+        hasher: H,
+        num_hash_slots: Option<usize>,
+    ) -> core::result::Result<Self, String>
+    where
+        H: Hasher<K>,
+    {
         let c = &hasher;
         let h = |entry: &(K, V)| c.hash_one(&entry.0);
         Ok(Self {
-            entries: HashTable::<(K, V), CM>::new(entries, h)?,
+            entries: HashTable::<(K, V), CM>::with_num_hash_slots(entries, h, num_hash_slots)?,
             hasher,
         })
     }
 
+    /// Returns whether lookups are slow because the hasher doesn't suit the keys.
+    pub(crate) fn has_clumps(&self) -> bool {
+        self.entries.has_clumps()
+    }
+
+    /// Creates a map with the same entries, but using another hasher.
+    pub(crate) fn with_other_hasher<H2>(self, hasher: H2) -> HashMap<K, V, CM, H2>
+    where
+        H2: Hasher<K>,
+    {
+        let entries = DeduppedVec::from_unique(self.entries.entries.into_vec());
+        HashMap::from_dedupped(entries, hasher).unwrap_or_else(|_| unreachable!("the number of entries didn't change"))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_collisions(&self) -> bool {
+        self.entries.has_collisions()
+    }
+
     hash_primary_funcs!();
     common_primary_funcs!(non_const_len, entries entries);
+}
+
+impl<K, V, CM, H> Clone for HashMap<K, V, CM, H>
+where
+    K: Clone,
+    V: Clone,
+    CM: CollectionMagnitude,
+    H: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            entries: self.entries.clone(),
+            hasher: self.hasher.clone(),
+        }
+    }
 }
 
 impl<K, V, CM, H> Default for HashMap<K, V, CM, H>
@@ -94,7 +144,7 @@ impl<K, V, Q, CM, H> Map<K, V, Q> for HashMap<K, V, CM, H>
 where
     CM: CollectionMagnitude,
     Q: ?Sized + Equivalent<K>,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
 }
 
@@ -102,7 +152,7 @@ impl<K, V, Q, CM, H> MapExtras<K, V, Q> for HashMap<K, V, CM, H>
 where
     CM: CollectionMagnitude,
     Q: ?Sized + Equivalent<K>,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
     map_extras_trait_funcs!();
 }
@@ -111,7 +161,7 @@ impl<K, V, Q, CM, H> MapQuery<Q, V> for HashMap<K, V, CM, H>
 where
     CM: CollectionMagnitude,
     Q: ?Sized + Equivalent<K>,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
     map_query_trait_funcs!();
 }
@@ -174,7 +224,7 @@ impl<Q, K, V, CM, H> Index<&Q> for HashMap<K, V, CM, H>
 where
     Q: ?Sized + Equivalent<K>,
     CM: CollectionMagnitude,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
     index_trait_funcs!();
 }
@@ -206,7 +256,7 @@ where
     V: PartialEq,
     MT: MapQuery<K, V>,
     CM: CollectionMagnitude,
-    H: Hasher<K>,
+    H: KeyEq<K, K>,
 {
     partial_eq_trait_funcs!();
 }
@@ -216,7 +266,7 @@ where
     K: Eq,
     V: Eq,
     CM: CollectionMagnitude,
-    H: Hasher<K>,
+    H: KeyEq<K, K>,
 {
 }
 
@@ -260,5 +310,23 @@ mod test {
         }
 
         let _ = HashMap::<_, _, SmallCollection, BridgeHasher>::with_hasher(input, BridgeHasher::default()).unwrap_err();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hashers::LengthHasher;
+
+    #[test]
+    fn honors_the_requested_number_of_hash_slots() {
+        let entries = || DeduppedVec::using_eq(vec![("a", 1), ("bb", 2)], |x, y| x.0 == y.0);
+
+        let map = HashMap::<_, _, SmallCollection, _>::from_dedupped_with_num_hash_slots(entries(), LengthHasher, Some(64)).unwrap();
+        assert_eq!(map.entries.num_hash_slots(), 64);
+        assert_eq!(map.get("bb"), Some(&2));
+
+        let map = HashMap::<_, _, SmallCollection, _>::from_dedupped(entries(), LengthHasher).unwrap();
+        assert_eq!(map.entries.num_hash_slots(), 2);
     }
 }

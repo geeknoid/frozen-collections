@@ -1,7 +1,7 @@
 //! Implementation of fz scalar map.
 
 use crate::analyzers::{ScalarKeyAnalysisResult, analyze_scalar_keys};
-use crate::hashers::ScalarHasher;
+use crate::hashers::{ScalarHasher, SpreadScalarHasher};
 use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs,
     len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
@@ -30,6 +30,7 @@ use {
 #[derive(Clone)]
 enum MapTypes<K, V> {
     Hash(HashMap<K, V, LargeCollection, ScalarHasher>),
+    SpreadHash(HashMap<K, V, LargeCollection, SpreadScalarHasher>),
     Dense(DenseScalarLookupMap<K, V>),
     Sparse(SparseScalarLookupMap<K, V>),
 }
@@ -38,6 +39,7 @@ macro_rules! dispatch_map {
     ($expr:expr, $m:ident => $body:expr) => {
         match $expr {
             MapTypes::Hash($m) => $body,
+            MapTypes::SpreadHash($m) => $body,
             MapTypes::Dense($m) => $body,
             MapTypes::Sparse($m) => $body,
         }
@@ -61,7 +63,7 @@ impl<K, V> FzScalarMap<K, V> {
     /// Creates a frozen map.
     #[doc = include_str!("../doc_snippets/duplicate_keys.md")]
     #[must_use]
-    #[expect(clippy::missing_panics_doc, reason = "LargeCollection can hold any Vec length")]
+    #[expect(clippy::missing_panics_doc, reason = "Only panics with more than u32::MAX entries")]
     pub fn new(entries: Vec<(K, V)>) -> Self
     where
         K: Scalar,
@@ -74,7 +76,12 @@ impl<K, V> FzScalarMap<K, V> {
                 ScalarKeyAnalysisResult::DenseRange => MapTypes::Dense(DenseScalarLookupMap::from_sorted_and_dedupped(entries)),
                 ScalarKeyAnalysisResult::SparseRange => MapTypes::Sparse(SparseScalarLookupMap::from_sorted_and_dedupped(entries)),
                 ScalarKeyAnalysisResult::General => {
-                    MapTypes::Hash(HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map"))
+                    let map = HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map");
+                    if map.has_clumps() {
+                        MapTypes::SpreadHash(map.with_other_hasher(SpreadScalarHasher))
+                    } else {
+                        MapTypes::Hash(map)
+                    }
                 }
             },
         }
@@ -389,5 +396,46 @@ mod tests {
 
         let err = FzScalarMap::<i32, i32>::deserialize(MapDeserializer::<_, DeError>::new([(1_i32, "bad")].into_iter())).unwrap_err();
         assert!(format!("{err}").contains("invalid type"));
+    }
+}
+
+// `u64` is only a scalar on 64-bit targets
+#[cfg(all(test, target_pointer_width = "64"))]
+mod hashing_tests {
+    use super::*;
+
+    fn check_implementation(expect_spread: bool, keys: &[u64]) {
+        let map = FzScalarMap::new(keys.iter().map(|&key| (key, key + 1)).collect());
+        assert_eq!(matches!(map.map_impl, MapTypes::SpreadHash(_)), expect_spread);
+        assert_eq!(matches!(map.map_impl, MapTypes::Hash(_)), !expect_spread);
+
+        assert_eq!(map.len(), keys.len());
+        for key in keys {
+            assert_eq!(map.get(key), Some(&(key + 1)));
+            assert_eq!(map.get(&(key + 1)), None);
+        }
+
+        let mut found: Vec<u64> = map.keys().copied().collect();
+        found.sort_unstable();
+        assert_eq!(found, keys);
+
+        let mut found: Vec<u64> = map.into_keys().collect();
+        found.sort_unstable();
+        assert_eq!(found, keys);
+    }
+
+    #[test]
+    fn spreads_clumped_keys() {
+        for step in [4096, 1 << 32, 1_000_000_000] {
+            let keys: Vec<u64> = (0..500).map(|i| i * step).collect();
+            check_implementation(true, &keys);
+        }
+    }
+
+    #[test]
+    fn uses_other_keys_as_they_are() {
+        // the low bits are all different
+        let keys: Vec<u64> = (0..500).map(|i| i * 4097).collect();
+        check_implementation(false, &keys);
     }
 }

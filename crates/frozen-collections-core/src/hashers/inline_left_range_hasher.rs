@@ -1,15 +1,15 @@
 //! Implementation of inline left range hasher.
 
+use crate::hashers::StableState;
 use crate::traits::{Hasher, StrBytesHasher};
 use crate::utils::cold;
 use core::hash::BuildHasher;
-use foldhash::fast::FixedState;
 
 /// Hashes a portion of a left-aligned slice.
 ///
 #[doc = include_str!("../doc_snippets/private_api_warning.md")]
 #[derive(Clone, Debug)]
-pub struct InlineLeftRangeHasher<const RANGE_START: usize, const RANGE_END: usize, BH = FixedState> {
+pub struct InlineLeftRangeHasher<const RANGE_START: usize, const RANGE_END: usize, BH = StableState> {
     bh: BH,
 }
 
@@ -63,6 +63,8 @@ impl<const RANGE_START: usize, const RANGE_END: usize, BH> StrBytesHasher for In
 {
 }
 
+crate::traits::impl_key_eq_using_equivalent!([const RANGE_START: usize, const RANGE_END: usize, BH] InlineLeftRangeHasher<RANGE_START, RANGE_END, BH>);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,7 +72,7 @@ mod tests {
 
     #[test]
     fn test_left_range_hasher_hash_slice() {
-        let hasher = InlineLeftRangeHasher::<0, 3>::new(FixedState::default());
+        let hasher = InlineLeftRangeHasher::<0, 3>::new(StableState::default());
         assert_eq!(
             hasher.hash_one(vec![1u8, 2, 3, 4].as_slice()),
             crate::hashers::hash_byte_slice(&hasher.bh, &[1, 2, 3])
@@ -84,21 +86,21 @@ mod tests {
 
     #[test]
     fn test_left_range_hasher_hash_string() {
-        let hasher = InlineLeftRangeHasher::<0, 3>::new(FixedState::default());
+        let hasher = InlineLeftRangeHasher::<0, 3>::new(StableState::default());
         assert_eq!(hasher.hash_one(&"abcd".to_string()), hasher.bh.hash_one(b"abc"));
         assert_eq!(hasher.hash_one(&"ab".to_string()), 0);
     }
 
     #[test]
     fn test_left_range_hasher_hash_str_ref() {
-        let hasher = InlineLeftRangeHasher::<0, 3>::new(FixedState::default());
+        let hasher = InlineLeftRangeHasher::<0, 3>::new(StableState::default());
         assert_eq!(hasher.hash_one(&"abcd"), hasher.bh.hash_one(b"abc"));
         assert_eq!(hasher.hash_one(&"ab"), 0);
     }
 
     #[test]
     fn test_left_range_hasher_hash_str() {
-        let hasher = InlineLeftRangeHasher::<0, 3>::new(FixedState::default());
+        let hasher = InlineLeftRangeHasher::<0, 3>::new(StableState::default());
         assert_eq!(hasher.hash_one("abcd"), hasher.bh.hash_one(b"abc"));
         assert_eq!(hasher.hash_one("abc"), hasher.bh.hash_one(b"abc"));
         assert_eq!(hasher.hash_one("ab"), 0);
@@ -106,7 +108,7 @@ mod tests {
 
     #[test]
     fn test_left_range_hasher_multibyte_utf8() {
-        let hasher = InlineLeftRangeHasher::<0, 3>::new(FixedState::default());
+        let hasher = InlineLeftRangeHasher::<0, 3>::new(StableState::default());
         let key = "αβ";
         assert_eq!(hasher.hash_one(key), hasher.bh.hash_one(&key.as_bytes()[0..3]));
         assert_eq!(hasher.hash_one(&key.to_string()), hasher.bh.hash_one(&key.as_bytes()[0..3]));

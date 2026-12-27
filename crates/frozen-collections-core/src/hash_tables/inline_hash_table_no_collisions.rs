@@ -61,7 +61,7 @@ where
         let hash_slot_index = (hash_code & Self::MASK) as usize;
 
         // SAFETY: The hash slot index is guaranteed to be within bounds because of the modulo above
-        let index_in_entries: usize = unsafe { (*self.slots.get_unchecked(hash_slot_index)).into() };
+        let index_in_entries = cm_to_usize(unsafe { *self.slots.get_unchecked(hash_slot_index) });
 
         if index_in_entries > 0 {
             // SAFETY: The range is guaranteed to be valid by construction
@@ -82,7 +82,7 @@ where
         let hash_slot_index = (hash_code & Self::MASK) as usize;
 
         // SAFETY: The hash slot index is guaranteed to be within bounds because of the modulo above
-        let index_in_entries: usize = unsafe { (*self.slots.get_unchecked(hash_slot_index)).into() };
+        let index_in_entries = cm_to_usize(unsafe { *self.slots.get_unchecked(hash_slot_index) });
 
         if index_in_entries > 0 {
             // SAFETY: The range is guaranteed to be valid by construction
@@ -100,7 +100,7 @@ where
         let hash_slot_index = (hash_code & Self::MASK) as usize;
 
         // SAFETY: The hash slot index is guaranteed to be within bounds because of the modulo above
-        let index_in_entries: usize = unsafe { (*self.slots.get_unchecked(hash_slot_index)).into() };
+        let index_in_entries = cm_to_usize(unsafe { *self.slots.get_unchecked(hash_slot_index) });
 
         if index_in_entries > 0 {
             // SAFETY: The range is guaranteed to be valid by construction
@@ -121,7 +121,7 @@ where
         let hash_slot_index = (hash_code & Self::MASK) as usize;
 
         // SAFETY: The hash slot index is guaranteed to be within bounds because of the modulo above
-        let index_in_entries: usize = unsafe { (*self.slots.get_unchecked(hash_slot_index)).into() };
+        let index_in_entries = cm_to_usize(unsafe { *self.slots.get_unchecked(hash_slot_index) });
 
         if index_in_entries > 0 {
             let idx = index_in_entries - 1;

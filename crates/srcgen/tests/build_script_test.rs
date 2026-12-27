@@ -1,5 +1,7 @@
 //! Source generation tests
 
+#![expect(clippy::unreadable_literal, reason = "the generated code has long literals")]
+
 include!(concat!(env!("OUT_DIR"), "/data.rs"));
 include!("../includes/make_collections.rs");
 
@@ -33,6 +35,28 @@ fn check_collections_exist() {
     assert_eq!(STATIC_STRING_MAP.get("Red"), Some(&1));
     assert_eq!(STATIC_STRING_MAP.get("Cyan"), Some(&5));
     assert_eq!(STATIC_STRING_MAP.get("Missing"), None);
+}
+
+// this test validates that hash codes computed by the build script match those computed at runtime
+#[test]
+fn check_generated_hash_maps() {
+    fn type_name<T>(_: &T) -> &'static str {
+        core::any::type_name::<T>()
+    }
+
+    assert!(!type_name(&REGULAR_STATIC_HASH_MAP).contains("InlinePerfectHashMap"));
+    assert_eq!(REGULAR_STATIC_HASH_MAP.len(), 40);
+    for i in 0..40 {
+        assert_eq!(REGULAR_STATIC_HASH_MAP.get(&hash_key(i)), Some(&i));
+        assert_eq!(REGULAR_STATIC_HASH_MAP.get(&(hash_key(i) + 1)), None);
+    }
+
+    assert!(type_name(&PERFECT_STATIC_HASH_MAP).contains("InlinePerfectHashMap"));
+    assert_eq!(PERFECT_STATIC_HASH_MAP.len(), 400);
+    for i in 0..400 {
+        assert_eq!(PERFECT_STATIC_HASH_MAP.get(&hash_key(i)), Some(&i));
+        assert_eq!(PERFECT_STATIC_HASH_MAP.get(&(hash_key(i) + 1)), None);
+    }
 }
 
 // this test runs the same code as the build script to register code coverage

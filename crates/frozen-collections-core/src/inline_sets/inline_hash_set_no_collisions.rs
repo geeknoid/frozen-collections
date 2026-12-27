@@ -8,7 +8,7 @@ use crate::sets::decl_macros::{
     set_query_trait_funcs, sub_trait_funcs,
 };
 use crate::sets::{IntoIter, Iter};
-use crate::traits::{CollectionMagnitude, Hasher, Len, Set, SetExtras, SetIteration, SetOps, SetQuery, SmallCollection, StrBytesHasher};
+use crate::traits::{CollectionMagnitude, KeyEq, Len, Set, SetExtras, SetIteration, SetOps, SetQuery, SmallCollection, StrBytesHasher};
 use core::fmt::Debug;
 use core::hash::Hash;
 use core::ops::{BitAnd, BitOr, BitXor, Sub};
@@ -58,7 +58,7 @@ impl<T, Q, const SZ: usize, const NHS: usize, CM, H> Set<T, Q> for InlineHashSet
 where
     Q: ?Sized + Equivalent<T>,
     CM: CollectionMagnitude,
-    H: Hasher<Q>,
+    H: KeyEq<Q, T>,
 {
 }
 
@@ -66,7 +66,7 @@ impl<T, Q, const SZ: usize, const NHS: usize, CM, H> SetExtras<T, Q> for InlineH
 where
     Q: ?Sized + Equivalent<T>,
     CM: CollectionMagnitude,
-    H: Hasher<Q>,
+    H: KeyEq<Q, T>,
 {
     set_extras_trait_funcs!();
 }
@@ -75,7 +75,7 @@ impl<T, Q, const SZ: usize, const NHS: usize, CM, H> SetQuery<Q> for InlineHashS
 where
     Q: ?Sized + Equivalent<T>,
     CM: CollectionMagnitude,
-    H: Hasher<Q>,
+    H: KeyEq<Q, T>,
 {
     set_query_trait_funcs!();
 }
@@ -106,7 +106,7 @@ where
     T: Hash + Eq + Clone,
     ST: Set<T>,
     CM: CollectionMagnitude,
-    H: Hasher<T>,
+    H: KeyEq<T, T>,
 {
     bitor_trait_funcs!();
 }
@@ -116,7 +116,7 @@ where
     T: Hash + Eq + Clone,
     ST: Set<T>,
     CM: CollectionMagnitude,
-    H: Hasher<T>,
+    H: KeyEq<T, T>,
 {
     bitand_trait_funcs!();
 }
@@ -126,7 +126,7 @@ where
     T: Hash + Eq + Clone,
     ST: Set<T>,
     CM: CollectionMagnitude,
-    H: Hasher<T>,
+    H: KeyEq<T, T>,
 {
     bitxor_trait_funcs!();
 }
@@ -136,7 +136,7 @@ where
     T: Hash + Eq + Clone,
     ST: Set<T>,
     CM: CollectionMagnitude,
-    H: Hasher<T>,
+    H: KeyEq<T, T>,
 {
     sub_trait_funcs!();
 }
@@ -160,7 +160,7 @@ where
     T: PartialEq,
     ST: SetQuery<T>,
     CM: CollectionMagnitude,
-    H: Hasher<T>,
+    H: KeyEq<T, T>,
 {
     partial_eq_trait_funcs!();
 }
@@ -169,7 +169,7 @@ impl<T, const SZ: usize, const NHS: usize, CM, H> Eq for InlineHashSetNoCollisio
 where
     T: Eq,
     CM: CollectionMagnitude,
-    H: Hasher<T>,
+    H: KeyEq<T, T>,
 {
 }
 
@@ -177,7 +177,7 @@ impl<T, const SZ: usize, const NHS: usize, CM, H> Debug for InlineHashSetNoColli
 where
     T: Debug,
     CM: CollectionMagnitude,
-    H: Hasher<T>,
+    H: KeyEq<T, T>,
 {
     debug_trait_funcs!();
 }
