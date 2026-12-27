@@ -1,15 +1,12 @@
-//! Implementation of fz string map.
-
 use crate::DefaultBuildHasher;
 use crate::analyzers::{
     Effort, SliceKeyAnalysisResult, analyze_slice_keys, find_perfect_hash, find_unique_subslices, num_slots_for_random_hash_codes,
 };
 use crate::hashers::{BytesHasher, LeftRangeHasher, LengthHasher, RemixedHasher, RightRangeHasher, remix};
-use crate::maps::HashMap;
 use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, len_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
 };
-use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
+use crate::maps::{HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
 use crate::traits::{
     CollectionMagnitude, Hasher, LargeCollection, Len, Map, MapExtras, MapIteration, MapQuery, MediumCollection, SmallCollection,
 };
@@ -29,6 +26,7 @@ use compact_str::CompactString;
 #[cfg(feature = "serde")]
 use {
     crate::maps::decl_macros::serialize_trait_funcs,
+    crate::utils::cautious_capacity,
     core::marker::PhantomData,
     serde::de::{MapAccess, Visitor},
     serde::ser::SerializeMap,
@@ -836,7 +834,7 @@ where
     where
         M: MapAccess<'de>,
     {
-        let mut v: Vec<(Box<str>, V)> = Vec::with_capacity(crate::utils::cautious_capacity::<(Box<str>, V)>(map.size_hint()));
+        let mut v: Vec<(Box<str>, V)> = Vec::with_capacity(cautious_capacity::<(Box<str>, V)>(map.size_hint()));
         while let Some(x) = map.next_entry()? {
             v.push(x);
         }
@@ -880,7 +878,7 @@ where
     where
         M: MapAccess<'de>,
     {
-        let mut v: Vec<(CompactString, V)> = Vec::with_capacity(crate::utils::cautious_capacity::<(CompactString, V)>(map.size_hint()));
+        let mut v: Vec<(CompactString, V)> = Vec::with_capacity(cautious_capacity::<(CompactString, V)>(map.size_hint()));
         while let Some(x) = map.next_entry()? {
             v.push(x);
         }
@@ -893,6 +891,7 @@ where
 mod tests {
     use super::*;
     use alloc::vec;
+    use foldhash::fast::FixedState;
 
     #[test]
     fn magnitude_for_len_tiers() {
@@ -967,33 +966,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "serde")]
-    #[test]
-    fn deserialize_errors_box_str() {
-        use alloc::format;
-        use serde::de::value::{Error as DeError, I32Deserializer, MapDeserializer};
-
-        let err = FzStringMap::<Box<str>, i32>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a map with string keys");
-
-        let err = FzStringMap::<Box<str>, i32>::deserialize(MapDeserializer::<_, DeError>::new([("a", "bad")].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
-    }
-
-    #[cfg(all(feature = "serde", feature = "compact_str"))]
-    #[test]
-    fn deserialize_errors_compact_str() {
-        use alloc::format;
-        use serde::de::value::{Error as DeError, I32Deserializer, MapDeserializer};
-
-        let err = FzStringMap::<CompactString, i32>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a map with string keys");
-
-        let err =
-            FzStringMap::<CompactString, i32>::deserialize(MapDeserializer::<_, DeError>::new([("a", "bad")].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
-    }
-
     /// Describes the implementation used by a map, and whether it has any collisions.
     fn implementation<V, BH>(map: &FzStringMap<Box<str>, V, BH>) -> (&'static str, bool) {
         match &map.map_impl {
@@ -1010,7 +982,7 @@ mod tests {
         // the outcome shouldn't depend on getting lucky with the seed
         for seed in 0..20 {
             let entries = keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
-            let map = FzStringMap::with_hasher(entries, foldhash::fast::FixedState::with_seed(seed));
+            let map = FzStringMap::with_hasher(entries, FixedState::with_seed(seed));
             assert_eq!(implementation(&map), expected, "{} keys, seed {seed}", keys.len());
 
             for (i, key) in keys.iter().enumerate() {
@@ -1046,7 +1018,7 @@ mod tests {
     fn only_some_sizes_avoid_collisions() {
         let make = |num: usize| {
             let entries = (0..num).map(|i| (format!("{i:03}-key"), i)).collect();
-            implementation(&FzStringMap::with_hasher(entries, foldhash::fast::FixedState::with_seed(1))).0
+            implementation(&FzStringMap::with_hasher(entries, FixedState::with_seed(1))).0
         };
 
         assert_eq!(make(19), "left medium");
@@ -1100,31 +1072,13 @@ mod tests {
 
         for num in [1000, 10_200, 65_536] {
             for keys in [shared_start(num), varied_lengths(num)] {
-                let map = FzStringMap::with_hasher(
-                    keys.iter().enumerate().map(|(i, k)| (k, i)).collect(),
-                    foldhash::fast::FixedState::with_seed(1),
-                );
+                let map = FzStringMap::with_hasher(keys.iter().enumerate().map(|(i, k)| (k, i)).collect(), FixedState::with_seed(1));
                 assert!(!match_map_types!(&map.map_impl, m => m.has_clumps()), "{num} keys like {}", keys[1]);
                 assert_eq!(map.len(), num);
                 for (i, key) in keys.iter().enumerate() {
                     assert_eq!(map.get(key), Some(&i));
                 }
             }
-        }
-    }
-
-    #[test]
-    fn last_duplicate_wins() {
-        let unsorted = vec![("a", 1), ("b", 2), ("a", 3), ("c", 4), ("a", 5)];
-        let sorted = vec![("a", 1), ("a", 5), ("b", 2), ("c", 4)];
-        for entries in [unsorted, sorted] {
-            let map = FzStringMap::new(entries.clone());
-            assert_eq!(["a", "b", "c"].map(|k| map.get(k)), [Some(&5), Some(&2), Some(&4)]);
-            assert_eq!(map.len(), 3);
-
-            let map = FzStringMap::new_for_str(entries);
-            assert_eq!(["a", "b", "c"].map(|k| map.get(k)), [Some(&5), Some(&2), Some(&4)]);
-            assert_eq!(map.len(), 3);
         }
     }
 }

@@ -1,5 +1,3 @@
-//! Implementation of hash table.
-
 use alloc::vec;
 use core::ops::Range;
 
@@ -37,7 +35,7 @@ where
     ///
     /// This function assumes that there are no duplicates in the input vector.
     #[cfg(test)]
-    pub(crate) fn new(entries: DeduppedVec<T>, hash: impl Fn(&T) -> u64) -> Result<Self, String> {
+    pub(super) fn new(entries: DeduppedVec<T>, hash: impl Fn(&T) -> u64) -> Result<Self, String> {
         Self::with_num_hash_slots(entries, hash, None)
     }
 

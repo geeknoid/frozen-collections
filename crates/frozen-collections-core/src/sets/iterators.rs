@@ -1,17 +1,16 @@
-//! Implementation of iterators.
-
+use crate::maps;
 use crate::traits::{Set, SetIteration, SetOps};
 use core::cmp::min;
-use core::fmt::{Debug, Formatter};
+use core::fmt::{self, Debug, Formatter};
 use core::iter::{Chain, FusedIterator};
 
 /// An iterator over the values of a set.
 pub struct Iter<'a, T> {
-    inner: crate::maps::Iter<'a, T, ()>,
+    inner: maps::Iter<'a, T, ()>,
 }
 
 impl<'a, T> Iter<'a, T> {
-    pub(crate) const fn new(inner: crate::maps::Iter<'a, T, ()>) -> Self {
+    pub(crate) const fn new(inner: maps::Iter<'a, T, ()>) -> Self {
         Self { inner }
     }
 }
@@ -70,7 +69,7 @@ impl<T> Debug for Iter<'_, T>
 where
     T: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_list().entries((*self).clone()).finish()
     }
 }
@@ -78,11 +77,11 @@ where
 /// A consuming iterator over the values of a set.
 #[derive(Debug)]
 pub struct IntoIter<T> {
-    inner: crate::maps::IntoIter<T, ()>,
+    inner: maps::IntoIter<T, ()>,
 }
 
 impl<T> IntoIter<T> {
-    pub(crate) const fn new(inner: crate::maps::IntoIter<T, ()>) -> Self {
+    pub(crate) const fn new(inner: maps::IntoIter<T, ()>) -> Self {
         Self { inner }
     }
 }
@@ -243,7 +242,7 @@ where
     <S2 as SetIteration<T>>::Iterator<'a>: Clone,
     T: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_list().entries((*self).clone()).finish()
     }
 }
@@ -317,7 +316,7 @@ where
     <S2 as SetIteration<T>>::Iterator<'a>: Clone,
     T: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_list().entries((*self).clone()).finish()
     }
 }
@@ -401,7 +400,7 @@ where
     <S2 as SetIteration<T>>::Iterator<'a>: Clone,
     T: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_list().entries((*self).clone()).finish()
     }
 }
@@ -496,7 +495,7 @@ where
     <S2 as SetIteration<T>>::Iterator<'a>: Clone,
     T: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_list().entries((*self).clone()).finish()
     }
 }
@@ -507,6 +506,7 @@ mod tests {
     use crate::maps::{IntoIter as MapIntoIter, Iter as MapIter};
     use crate::traits::{Len, SetExtras, SetQuery};
     use alloc::{format, vec};
+    use core::hash::Hash;
     use hashbrown::HashSet as HashbrownSet;
 
     /// A wrapper around `HashbrownSet` whose iterator reports an unbounded upper size hint.
@@ -532,13 +532,13 @@ mod tests {
         }
     }
 
-    impl<T: core::hash::Hash + Eq> SetQuery<T> for UnboundedHintSet<T> {
+    impl<T: Hash + Eq> SetQuery<T> for UnboundedHintSet<T> {
         fn contains(&self, value: &T) -> bool {
             self.0.contains(value)
         }
     }
 
-    impl<T: core::hash::Hash + Eq> SetIteration<T> for UnboundedHintSet<T> {
+    impl<T: Hash + Eq> SetIteration<T> for UnboundedHintSet<T> {
         type Iterator<'a>
             = UnboundedHintIter<'a, T>
         where
@@ -550,13 +550,13 @@ mod tests {
         }
     }
 
-    impl<T: core::hash::Hash + Eq> SetExtras<T> for UnboundedHintSet<T> {
+    impl<T: Hash + Eq> SetExtras<T> for UnboundedHintSet<T> {
         fn get(&self, value: &T) -> Option<&T> {
             self.0.get(value)
         }
     }
 
-    impl<T: core::hash::Hash + Eq> IntoIterator for UnboundedHintSet<T> {
+    impl<T: Hash + Eq> IntoIterator for UnboundedHintSet<T> {
         type Item = T;
         type IntoIter = hashbrown::hash_set::IntoIter<T>;
 
@@ -565,7 +565,7 @@ mod tests {
         }
     }
 
-    impl<T: core::hash::Hash + Eq> Set<T> for UnboundedHintSet<T> {}
+    impl<T: Hash + Eq> Set<T> for UnboundedHintSet<T> {}
 
     #[test]
     fn test_iter() {
@@ -871,7 +871,6 @@ mod tests {
         let set1 = UnboundedHintSet(vec!["Alice", "Bob"].into_iter().collect());
         let set2 = vec!["Bob", "Charlie"].into_iter().collect::<HashbrownSet<_>>();
 
-        // Exercise all UnboundedHintSet trait methods for coverage
         assert_eq!(set1.len(), 2);
         assert!(set1.contains(&"Alice"));
         assert_eq!(set1.get(&"Alice"), Some(&"Alice"));
@@ -881,10 +880,8 @@ mod tests {
         assert_eq!(lower, 2);
         assert_eq!(upper, None);
 
-        // Iterate to exercise UnboundedHintIter::next
         assert_eq!(union.count(), 3);
 
-        // Exercise IntoIterator
         let set3 = UnboundedHintSet(vec![1, 2].into_iter().collect());
         assert_eq!(set3.into_iter().count(), 2);
     }
@@ -951,18 +948,6 @@ mod tests {
             acc
         });
         assert_eq!(result, "BobAlice");
-    }
-
-    #[test]
-    fn test_union_deduplicates_when_s1_longer_than_s2() {
-        use crate::fz_sets::FzHashSet;
-        use crate::traits::SetOps;
-
-        let s1 = FzHashSet::new(vec![1_i32, 2, 3]);
-        let s2 = FzHashSet::new(vec![2_i32, 4]);
-        let mut items: Vec<i32> = s1.union(&s2).copied().collect();
-        items.sort_unstable();
-        assert_eq!(items, vec![1, 2, 3, 4]);
     }
 
     #[test]

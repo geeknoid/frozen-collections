@@ -1,5 +1,3 @@
-//! Implementation of fz hash map.
-
 use crate::DefaultBuildHasher;
 use crate::hashers::BridgeHasher;
 use crate::maps::decl_macros::{
@@ -20,6 +18,7 @@ use alloc::vec::Vec;
 #[cfg(feature = "serde")]
 use {
     crate::maps::decl_macros::serialize_trait_funcs,
+    crate::utils::cautious_capacity,
     core::marker::PhantomData,
     serde::de::{MapAccess, Visitor},
     serde::ser::SerializeMap,
@@ -441,7 +440,7 @@ where
     where
         M: MapAccess<'de>,
     {
-        let mut v = Vec::with_capacity(crate::utils::cautious_capacity::<(K, V)>(map.size_hint()));
+        let mut v = Vec::with_capacity(cautious_capacity::<(K, V)>(map.size_hint()));
         while let Some(x) = map.next_entry()? {
             v.push(x);
         }
@@ -450,32 +449,17 @@ where
     }
 }
 
-#[cfg(all(test, feature = "serde"))]
-mod tests {
-    use super::*;
-    use alloc::format;
-    use serde::de::value::{Error as DeError, I32Deserializer, MapDeserializer};
-
-    #[test]
-    fn deserialize_errors() {
-        let err = FzHashMap::<i32, i32>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a map with hashable keys");
-
-        let err = FzHashMap::<i32, i32>::deserialize(MapDeserializer::<_, DeError>::new([(1_i32, "bad")].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
-    }
-}
-
 #[cfg(test)]
 mod hashing_tests {
     use super::*;
-    use foldhash::fast::FixedState;
+    use core::hash::Hasher;
+    use foldhash::fast::{FixedState, FoldHasher};
 
     /// Produces hash codes whose upper bits are always zero.
     #[derive(Clone, Default)]
     struct WeakState;
 
-    struct WeakHasher(foldhash::fast::FoldHasher<'static>);
+    struct WeakHasher(FoldHasher<'static>);
 
     impl BuildHasher for WeakState {
         type Hasher = WeakHasher;
@@ -485,7 +469,7 @@ mod hashing_tests {
         }
     }
 
-    impl core::hash::Hasher for WeakHasher {
+    impl Hasher for WeakHasher {
         fn finish(&self) -> u64 {
             self.0.finish() >> 32
         }

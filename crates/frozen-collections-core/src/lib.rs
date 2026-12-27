@@ -12,6 +12,7 @@
 extern crate alloc;
 
 mod analyzers;
+mod default_build_hasher;
 pub mod fz_maps;
 pub mod fz_sets;
 pub mod hash_tables;
@@ -29,13 +30,7 @@ pub mod macros;
 #[cfg(any(feature = "emit", feature = "macros"))]
 pub mod emit;
 
-/// The default hash builder used by the frozen collections.
-#[cfg(test)]
-pub type DefaultBuildHasher = foldhash::fast::FixedState;
-
-/// The default hash builder used by the frozen collections.
-#[cfg(not(test))]
-pub type DefaultBuildHasher = foldhash::fast::RandomState;
+pub use default_build_hasher::DefaultBuildHasher;
 
 #[cfg(feature = "compact_str")]
 pub use compact_str::CompactString;

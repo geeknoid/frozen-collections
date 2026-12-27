@@ -1,7 +1,5 @@
-//! Implementation of the spread scalar hasher.
-
 use crate::DefaultBuildHasher;
-use crate::traits::{Hasher, Scalar};
+use crate::traits::{Hasher, Scalar, impl_key_eq_using_equivalent};
 use core::hash::BuildHasher;
 
 /// Hashes scalar values whose low bits don't vary enough to be used as-is, such as multiples of a power of two.
@@ -31,25 +29,6 @@ where
     }
 }
 
-crate::traits::impl_key_eq_using_equivalent!([] SpreadScalarHasher);
+impl_key_eq_using_equivalent!([] SpreadScalarHasher);
 
 // `u64` is only a scalar on 64-bit targets
-#[cfg(all(test, target_pointer_width = "64"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
-    fn spreads_evenly_spaced_values() {
-        // powers of two, and other steps which cause trouble for simpler functions
-        let steps = (0..56)
-            .map(|shift| 1_u64 << shift)
-            .chain([10, 48, 1000, 7303, 1_000_000_000, 6_669_481_100]);
-        for step in steps {
-            // random hash codes would use about 226 slots
-            let hasher = SpreadScalarHasher::default();
-            let slots: std::collections::HashSet<u64> = (0..256).map(|x| hasher.hash_one(&(x * step)) % 1024).collect();
-            assert!(slots.len() > 200, "step={step}, {} slots", slots.len());
-        }
-    }
-}

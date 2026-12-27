@@ -1,11 +1,9 @@
-//! Implementation of generator.
-
 #![expect(clippy::needless_pass_by_value, reason = "Expected in syn-related code")]
 
 use crate::emit::collection_entry::CollectionEntry;
 use crate::hash_tables::{HashTable, InlineLayout};
 use crate::traits::{CollectionMagnitude, Hasher, LargeCollection, MediumCollection, Scalar, SmallCollection};
-use crate::utils::{DeduppedVec, SortedAndDeduppedVec};
+use crate::utils::{DeduppedVec, SortedAndDeduppedVec, eytzinger_layout};
 use alloc::vec;
 use proc_macro2::{Literal, TokenStream};
 use quote::{ToTokens, quote};
@@ -71,7 +69,7 @@ impl Generator {
     }
 
     #[cfg(feature = "macros")]
-    pub(crate) fn gen_fz_hash<K>(self, entries: Vec<CollectionEntry<K>>) -> Output {
+    pub(super) fn gen_fz_hash<K>(self, entries: Vec<CollectionEntry<K>>) -> Output {
         self.gen_fz_collection(
             entries,
             quote!(::frozen_collections::FzHashMap),
@@ -175,7 +173,7 @@ impl Generator {
 
     pub(super) fn gen_inline_eytzinger_search<K>(&self, entries: SortedAndDeduppedVec<CollectionEntry<K>>) -> Output {
         let mut entries = entries.into_vec();
-        crate::utils::eytzinger_layout(&mut entries);
+        eytzinger_layout(&mut entries);
 
         let keys = entries.iter().map(|x| &x.key_expr);
         let values = entries.iter().map(|x| &x.value_expr);
@@ -511,7 +509,7 @@ impl Generator {
         }
     }
 
-    pub(crate) fn inject_underscores(v: TokenStream) -> TokenStream {
+    pub(super) fn inject_underscores(v: TokenStream) -> TokenStream {
         let mut full: Vec<char> = v.to_string().chars().collect();
         let mut suffix_index = None;
         for (index, c) in full.iter().enumerate() {

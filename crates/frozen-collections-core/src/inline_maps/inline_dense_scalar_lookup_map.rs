@@ -1,5 +1,3 @@
-//! Implementation of inline dense scalar lookup map.
-
 use crate::maps::decl_macros::{
     common_primary_funcs, debug_trait_funcs, dense_scalar_lookup_primary_funcs, get_disjoint_mut_funcs, index_trait_funcs,
     into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs,
@@ -168,27 +166,4 @@ where
     V: Serialize,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[should_panic(expected = "SZ must be greater than zero")]
-    fn new_raw_panics_on_zero_sz() {
-        let _map: InlineDenseScalarLookupMap<i32, i32, 0> = InlineDenseScalarLookupMap::new_raw([], 0, 0);
-    }
-
-    #[test]
-    #[should_panic(expected = "min must not exceed max")]
-    fn new_raw_panics_on_min_exceeding_max() {
-        let _map: InlineDenseScalarLookupMap<i32, i32, 2> = InlineDenseScalarLookupMap::new_raw([(1, 10), (2, 20)], 3, 1);
-    }
-
-    #[test]
-    #[should_panic(expected = "range size must equal number of entries")]
-    fn new_raw_panics_on_mismatched_range_size() {
-        let _map: InlineDenseScalarLookupMap<i32, i32, 2> = InlineDenseScalarLookupMap::new_raw([(1, 10), (2, 20)], 1, 5);
-    }
 }

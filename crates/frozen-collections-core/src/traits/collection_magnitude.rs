@@ -1,4 +1,4 @@
-//! Implementation of collection magnitude.
+use core::mem;
 
 mod sealed {
     pub trait Sealed {}
@@ -38,16 +38,16 @@ pub(crate) const fn cm_to_usize<CM: CollectionMagnitude>(val: CM) -> usize {
     match size_of::<CM>() {
         1 => {
             // SAFETY: CM is u8 (SmallCollection), which is 1 byte
-            unsafe { core::mem::transmute_copy::<CM, u8>(&val) as usize }
+            unsafe { mem::transmute_copy::<CM, u8>(&val) as usize }
         }
         2 => {
             // SAFETY: CM is u16 (MediumCollection), which is 2 bytes
-            unsafe { core::mem::transmute_copy::<CM, u16>(&val) as usize }
+            unsafe { mem::transmute_copy::<CM, u16>(&val) as usize }
         }
         _ => {
             assert!(size_of::<CM>() == 4, "unsupported CollectionMagnitude type");
             // SAFETY: CM is u32 (LargeCollection), which is 4 bytes
-            unsafe { core::mem::transmute_copy::<CM, u32>(&val) as usize }
+            unsafe { mem::transmute_copy::<CM, u32>(&val) as usize }
         }
     }
 }

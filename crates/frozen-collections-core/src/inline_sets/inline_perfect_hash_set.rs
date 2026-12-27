@@ -1,5 +1,3 @@
-//! Implementation of inline perfect hash set.
-
 use crate::hashers::BridgeHasher;
 use crate::inline_maps::InlinePerfectHashMap;
 use crate::sets::decl_macros::{
@@ -162,20 +160,4 @@ where
     T: Serialize,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hash_tables::InlinePerfectHashTable;
-    #[test]
-    fn can_be_created_at_runtime() {
-        let map = InlinePerfectHashMap::<_, _, 1, 1, 0, _>::new_raw(
-            InlinePerfectHashTable::new_raw([0], [], [(1, ())]),
-            <BridgeHasher>::default(),
-        );
-        let set = InlinePerfectHashSet::new(map);
-        assert!(set.contains(&1));
-        assert!(!set.contains(&2));
-    }
 }

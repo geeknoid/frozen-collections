@@ -1,5 +1,3 @@
-//! Implementation of declarative macros.
-
 macro_rules! hash_table_funcs {
     () => {
         #[inline]

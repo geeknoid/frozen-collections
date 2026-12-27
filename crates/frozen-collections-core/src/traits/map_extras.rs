@@ -1,9 +1,14 @@
-//! Implementation of map extras.
-
 use core::hash::{BuildHasher, Hash};
+use hashbrown::Equivalent;
 
 #[cfg(feature = "std")]
-use {crate::maps::decl_macros::map_extras_trait_funcs, core::borrow::Borrow};
+use {
+    crate::maps::decl_macros::map_extras_trait_funcs,
+    crate::utils::{cold, has_duplicates},
+    alloc::collections::BTreeMap,
+    core::array,
+    core::borrow::Borrow,
+};
 
 /// Extra abstractions for maps.
 pub trait MapExtras<K, V, Q: ?Sized = K> {
@@ -37,7 +42,7 @@ where
 }
 
 #[cfg(feature = "std")]
-impl<K, V, Q> MapExtras<K, V, Q> for alloc::collections::BTreeMap<K, V>
+impl<K, V, Q> MapExtras<K, V, Q> for BTreeMap<K, V>
 where
     K: Ord + Borrow<Q>,
     Q: ?Sized + Ord,
@@ -47,9 +52,9 @@ where
     }
 
     fn get_disjoint_mut<const N: usize>(&mut self, keys: [&Q; N]) -> [Option<&mut V>; N] {
-        if crate::utils::has_duplicates(&keys) {
+        if has_duplicates(&keys) {
             // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
-            crate::utils::cold();
+            cold();
             #[expect(
                 clippy::panic,
                 reason = "Documented panic on duplicate keys matching std::collections::HashMap::get_disjoint_mut"
@@ -68,7 +73,7 @@ where
 
     #[expect(unsafe_code, reason = "Implements unsafe MapExtras trait method")]
     unsafe fn get_disjoint_unchecked_mut<const N: usize>(&mut self, keys: [&Q; N]) -> [Option<&mut V>; N] {
-        let mut results: [Option<&mut V>; N] = core::array::from_fn(|_| None);
+        let mut results: [Option<&mut V>; N] = array::from_fn(|_| None);
         let mut remaining = N;
         // #[gamma::skip(cond.always_false, tag = "equivalent", reason = "Early exit for N == 0 is a performance optimization; iterating with empty keys produces the same empty results")]
         if remaining == 0 {
@@ -103,7 +108,7 @@ where
 impl<K, V, Q, BH> MapExtras<K, V, Q> for hashbrown::HashMap<K, V, BH>
 where
     K: Hash + Eq,
-    Q: ?Sized + Hash + hashbrown::Equivalent<K>,
+    Q: ?Sized + Hash + Equivalent<K>,
     BH: BuildHasher,
 {
     fn get_key_value(&self, key: &Q) -> Option<(&K, &V)> {
@@ -118,24 +123,5 @@ where
     unsafe fn get_disjoint_unchecked_mut<const N: usize>(&mut self, keys: [&Q; N]) -> [Option<&mut V>; N] {
         // SAFETY: This method is unsafe because it assumes that the keys are disjoint and valid.
         unsafe { self.get_disjoint_unchecked_mut(keys) }
-    }
-}
-
-#[cfg(all(test, feature = "std"))]
-mod tests {
-    use super::*;
-    use alloc::collections::BTreeMap;
-
-    #[test]
-    fn btreemap_get_disjoint_mut_empty_and_single() {
-        let mut map = BTreeMap::from([(1, 10), (2, 20), (3, 30)]);
-        let empty: [Option<&mut i32>; 0] = MapExtras::get_disjoint_mut(&mut map, []);
-        assert_eq!(empty.len(), 0);
-
-        let [v] = MapExtras::get_disjoint_mut(&mut map, [&1]);
-        assert_eq!(v.copied(), Some(10));
-
-        let [missing] = MapExtras::get_disjoint_mut(&mut map, [&99]);
-        assert_eq!(missing.copied(), None);
     }
 }

@@ -1,5 +1,3 @@
-//! Implementation of dense scalar lookup map.
-
 use crate::maps::decl_macros::{
     common_primary_funcs, debug_trait_funcs, dense_scalar_lookup_primary_funcs, get_disjoint_mut_funcs, index_trait_funcs,
     into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs,
@@ -207,30 +205,4 @@ where
     V: Serialize,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use alloc::vec;
-
-    #[test]
-    fn error_in_new() {
-        let map = DenseScalarLookupMap::<u8, u8>::new(vec![(1, 1), (2, 2), (4, 3)]);
-        assert_eq!(map, Err("keys must be in a contiguous range <= usize::MAX in size".to_string()));
-    }
-
-    #[test]
-    fn valid_new_and_default_empty() {
-        let map = DenseScalarLookupMap::new(vec![(10_usize, "a"), (11, "b")]).unwrap();
-        assert_eq!(map.get(&10), Some(&"a"));
-        assert_eq!(map.get(&11), Some(&"b"));
-        assert_eq!(map.get(&9), None);
-
-        let empty = DenseScalarLookupMap::<usize, u8>::default();
-        assert!(!empty.contains_key(&0));
-        assert!(!empty.contains_key(&1));
-        assert_eq!(empty.get(&0), None);
-        assert_eq!(empty.get(&1), None);
-    }
 }

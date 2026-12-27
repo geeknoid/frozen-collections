@@ -7,6 +7,7 @@ pub use macro_api::{
 };
 
 mod derive_scalar_macro;
+mod key_assessment;
 mod macro_api;
 mod parsing;
 mod processor;

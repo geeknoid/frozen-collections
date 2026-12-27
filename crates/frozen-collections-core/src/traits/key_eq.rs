@@ -1,5 +1,3 @@
-//! Implementation of key equality.
-
 use crate::traits::Hasher;
 
 /// A hasher that also knows how to compare a lookup key with a key stored in a collection.

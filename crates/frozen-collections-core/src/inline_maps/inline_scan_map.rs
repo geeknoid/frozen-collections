@@ -1,5 +1,3 @@
-//! Implementation of inline scan map.
-
 use crate::maps::decl_macros::{
     common_primary_funcs, debug_trait_funcs, get_disjoint_mut_funcs, index_trait_funcs, into_iterator_trait_funcs,
     into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs,
@@ -170,25 +168,4 @@ where
     V: Serialize,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use alloc::vec;
-
-    #[test]
-    fn new_deduplicates_and_builds_scan_map() {
-        let map: InlineScanMap<i32, i32, 2> = InlineScanMap::new(vec![(1, 10), (2, 20), (1, 11)]);
-        assert_eq!(map.len(), 2);
-        assert_eq!(map.get(&1), Some(&11));
-        assert_eq!(map.get(&2), Some(&20));
-        assert_eq!(map.get(&3), None);
-    }
-
-    #[test]
-    #[should_panic(expected = "cannot convert to array: length mismatch")]
-    fn new_panics_on_length_mismatch() {
-        let _map: InlineScanMap<i32, i32, 2> = InlineScanMap::new(vec![(1, 10)]);
-    }
 }

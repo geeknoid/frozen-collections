@@ -8,3 +8,4 @@ pub(crate) use collection_entry::NonLiteralKey;
 mod collection_emitter;
 mod collection_entry;
 mod generator;
+mod string_hash_plan;

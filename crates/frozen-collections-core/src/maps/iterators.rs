@@ -1,18 +1,18 @@
-//! Implementation of iterators.
-
-use core::fmt::{Debug, Formatter};
+use alloc::vec;
+use core::fmt::{self, Debug, Formatter};
 use core::iter::{FusedIterator, Zip};
+use core::slice;
 
 #[cfg(not(feature = "std"))]
 use alloc::boxed::Box;
 
-type SplitIter<'a, K, V> = Zip<core::slice::Iter<'a, K>, core::slice::Iter<'a, V>>;
+type SplitIter<'a, K, V> = Zip<slice::Iter<'a, K>, slice::Iter<'a, V>>;
 
 // Borrows the keys mutably, even though they are never handed out like that. Otherwise, the iterator would only be `Send` for
 // keys which are `Sync`.
-type SplitIterMut<'a, K, V> = Zip<core::slice::IterMut<'a, K>, core::slice::IterMut<'a, V>>;
+type SplitIterMut<'a, K, V> = Zip<slice::IterMut<'a, K>, slice::IterMut<'a, V>>;
 
-type SplitIntoIter<K, V> = Zip<alloc::vec::IntoIter<K>, alloc::vec::IntoIter<V>>;
+type SplitIntoIter<K, V> = Zip<vec::IntoIter<K>, vec::IntoIter<V>>;
 
 /// Iterates over either of the layouts used to store a map's entries.
 ///
@@ -93,7 +93,7 @@ where
     P: Debug,
     S: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Pairs(iter) => iter.fmt(f),
             Self::Split(iter) => iter.fmt(f),
@@ -103,7 +103,7 @@ where
 
 /// An iterator over the entries of a map.
 pub struct Iter<'a, K, V> {
-    inner: Inner<core::slice::Iter<'a, (K, V)>, SplitIter<'a, K, V>>,
+    inner: Inner<slice::Iter<'a, (K, V)>, SplitIter<'a, K, V>>,
 }
 
 impl<'a, K, V> Iter<'a, K, V> {
@@ -175,14 +175,14 @@ where
     K: Debug,
     V: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.clone()).finish()
     }
 }
 
 /// An iterator over the entries of a map providing mutable values.
 pub struct IterMut<'a, K, V> {
-    inner: Inner<core::slice::IterMut<'a, (K, V)>, SplitIterMut<'a, K, V>>,
+    inner: Inner<slice::IterMut<'a, (K, V)>, SplitIterMut<'a, K, V>>,
 }
 
 impl<'a, K, V> IterMut<'a, K, V> {
@@ -260,14 +260,14 @@ where
     K: Debug,
     V: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         self.inner.fmt(f)
     }
 }
 
 /// An iterator over the keys of a map.
 pub struct Keys<'a, K, V> {
-    inner: Inner<core::slice::Iter<'a, (K, V)>, core::slice::Iter<'a, K>>,
+    inner: Inner<slice::Iter<'a, (K, V)>, slice::Iter<'a, K>>,
 }
 
 impl<'a, K, V> Keys<'a, K, V> {
@@ -339,14 +339,14 @@ impl<K, V> Debug for Keys<'_, K, V>
 where
     K: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.clone()).finish()
     }
 }
 
 /// An iterator over the values of a map.
 pub struct Values<'a, K, V> {
-    inner: Inner<core::slice::Iter<'a, (K, V)>, core::slice::Iter<'a, V>>,
+    inner: Inner<slice::Iter<'a, (K, V)>, slice::Iter<'a, V>>,
 }
 
 impl<'a, K, V> Values<'a, K, V> {
@@ -418,14 +418,14 @@ impl<K, V> Debug for Values<'_, K, V>
 where
     V: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.clone()).finish()
     }
 }
 
 /// An iterator over the mutable values of a map.
 pub struct ValuesMut<'a, K, V> {
-    inner: Inner<core::slice::IterMut<'a, (K, V)>, core::slice::IterMut<'a, V>>,
+    inner: Inner<slice::IterMut<'a, (K, V)>, slice::IterMut<'a, V>>,
 }
 
 impl<'a, K, V> ValuesMut<'a, K, V> {
@@ -491,14 +491,14 @@ where
     K: Debug,
     V: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         self.inner.fmt(f)
     }
 }
 
 /// A consuming iterator over the entries in a map.
 pub struct IntoIter<K, V> {
-    inner: Inner<alloc::vec::IntoIter<(K, V)>, SplitIntoIter<K, V>>,
+    inner: Inner<vec::IntoIter<(K, V)>, SplitIntoIter<K, V>>,
 }
 
 impl<K, V> IntoIter<K, V> {
@@ -564,7 +564,7 @@ where
     K: Debug,
     V: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         self.inner.fmt(f)
     }
 }
@@ -572,7 +572,7 @@ where
 /// A consuming iterator over the keys in a map.
 #[derive(Debug)]
 pub struct IntoKeys<K, V> {
-    inner: Inner<alloc::vec::IntoIter<(K, V)>, alloc::vec::IntoIter<K>>,
+    inner: Inner<vec::IntoIter<(K, V)>, vec::IntoIter<K>>,
 }
 
 impl<K, V> IntoKeys<K, V> {
@@ -636,7 +636,7 @@ impl<K, V> FusedIterator for IntoKeys<K, V> {}
 /// A consuming iterator over the values in a map.
 #[derive(Debug)]
 pub struct IntoValues<K, V> {
-    inner: Inner<alloc::vec::IntoIter<(K, V)>, alloc::vec::IntoIter<V>>,
+    inner: Inner<vec::IntoIter<(K, V)>, vec::IntoIter<V>>,
 }
 
 impl<K, V> IntoValues<K, V> {

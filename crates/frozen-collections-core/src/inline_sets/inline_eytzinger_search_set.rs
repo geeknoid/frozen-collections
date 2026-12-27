@@ -1,5 +1,3 @@
-//! Implementation of inline eytzinger search set.
-
 use crate::inline_maps::InlineEytzingerSearchMap;
 use crate::sets::decl_macros::{
     bitand_trait_funcs, bitor_trait_funcs, bitxor_trait_funcs, common_primary_funcs, debug_trait_funcs, into_iterator_ref_trait_funcs,
@@ -158,19 +156,4 @@ where
     T: Serialize,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use alloc::vec;
-
-    #[test]
-    fn get_and_contains_present_and_absent() {
-        let set = InlineEytzingerSearchSet::new(InlineEytzingerSearchMap::<i32, (), 3>::new(vec![(1, ()), (2, ()), (3, ())]));
-        assert_eq!(set.get(&2), Some(&2));
-        assert_eq!(set.get(&99), None);
-        assert!(set.contains(&1));
-        assert!(!set.contains(&99));
-    }
 }

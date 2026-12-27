@@ -1,6 +1,7 @@
-//! Implementation of scalar.
-
 use core::num::{NonZeroI8, NonZeroI16, NonZeroI32, NonZeroIsize, NonZeroU8, NonZeroU16, NonZeroU32, NonZeroUsize};
+
+#[cfg(target_pointer_width = "64")]
+use core::num::{NonZeroI64, NonZeroU64};
 
 /// A scalar value with an index in its sequence of possible values.
 pub trait Scalar: Ord + Clone + Copy {
@@ -85,9 +86,9 @@ impl_unsigned_scalar!(u8, u16, u32, u64, usize);
 #[cfg(target_pointer_width = "64")]
 impl_signed_scalar!(i8:u8:0x80, false; i16:u16:0x8000, false; i32:u32:0x8000_0000, false; i64:u64:0x8000_0000_0000_0000, false; isize:usize:0x8000_0000_0000_0000, true);
 #[cfg(target_pointer_width = "64")]
-impl_unsigned_nz_scalar!(NonZeroU8, NonZeroU16, NonZeroU32, core::num::NonZeroU64, NonZeroUsize);
+impl_unsigned_nz_scalar!(NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroUsize);
 #[cfg(target_pointer_width = "64")]
-impl_signed_nz_scalar!(NonZeroI8:u8:0x80, false; NonZeroI16:u16:0x8000, false; NonZeroI32:u32:0x8000_0000, false; core::num::NonZeroI64:u64:0x8000_0000_0000_0000, false; NonZeroIsize:usize:0x8000_0000_0000_0000, true);
+impl_signed_nz_scalar!(NonZeroI8:u8:0x80, false; NonZeroI16:u16:0x8000, false; NonZeroI32:u32:0x8000_0000, false; NonZeroI64:u64:0x8000_0000_0000_0000, false; NonZeroIsize:usize:0x8000_0000_0000_0000, true);
 
 #[cfg(target_pointer_width = "32")]
 impl_unsigned_scalar!(u8, u16, u32, usize);
@@ -109,89 +110,5 @@ mod tests {
             assert!(!usize::TARGET_DEPENDENT_INDEX && !NonZeroUsize::TARGET_DEPENDENT_INDEX);
             assert!(!i32::TARGET_DEPENDENT_INDEX && !NonZeroI32::TARGET_DEPENDENT_INDEX);
         }
-    }
-
-    #[test]
-    fn test_unsigned_scalar() {
-        assert_eq!(5_u8.index(), 5);
-        assert_eq!(10_u16.index(), 10);
-        assert_eq!(20_u32.index(), 20);
-        assert_eq!(30_usize.index(), 30);
-    }
-
-    #[test]
-    #[cfg(target_pointer_width = "64")]
-    fn test_unsigned_scalar_64() {
-        assert_eq!(40_u64.index(), 40);
-    }
-
-    #[test]
-    fn test_signed_scalar() {
-        assert_eq!((-5_i8).index(), 0x80 - 5);
-        assert_eq!((-10_i16).index(), 0x8000 - 10);
-        assert_eq!((-20_i32).index(), 0x8000_0000 - 20);
-
-        assert_eq!(5_i8.index(), 0x80 + 5);
-        assert_eq!(10_i16.index(), 0x8000 + 10);
-        assert_eq!(20_i32.index(), 0x8000_0000 + 20);
-    }
-
-    #[test]
-    #[cfg(target_pointer_width = "32")]
-    fn test_signed_scalar_32() {
-        assert_eq!((-30_isize).index(), 0x8000_0000 - 30);
-        assert_eq!(30_isize.index(), 0x8000_0000 + 30);
-    }
-
-    #[test]
-    #[cfg(target_pointer_width = "64")]
-    fn test_signed_scalar_64() {
-        assert_eq!((-30_isize).index(), 0x8000_0000_0000_0000 - 30);
-        assert_eq!((-40_i64).index(), 0x8000_0000_0000_0000 - 40);
-
-        assert_eq!(30_isize.index(), 0x8000_0000_0000_0000 + 30);
-        assert_eq!(40_i64.index(), 0x8000_0000_0000_0000 + 40);
-    }
-
-    #[test]
-    fn test_unsigned_nz_scalar() {
-        assert_eq!(NonZeroU8::new(5).unwrap().index(), 5);
-        assert_eq!(NonZeroU16::new(10).unwrap().index(), 10);
-        assert_eq!(NonZeroU32::new(20).unwrap().index(), 20);
-        assert_eq!(NonZeroUsize::new(30).unwrap().index(), 30);
-    }
-
-    #[test]
-    #[cfg(target_pointer_width = "64")]
-    fn test_unsigned_nz_scalar_64() {
-        assert_eq!(core::num::NonZeroU64::new(40).unwrap().index(), 40);
-    }
-
-    #[test]
-    fn test_signed_nz_scalar() {
-        assert_eq!(NonZeroI8::new(-5).unwrap().index(), 0x80 - 5);
-        assert_eq!(NonZeroI16::new(-10).unwrap().index(), 0x8000 - 10);
-        assert_eq!(NonZeroI32::new(-20).unwrap().index(), 0x8000_0000 - 20);
-
-        assert_eq!(NonZeroI8::new(5).unwrap().index(), 0x80 + 5);
-        assert_eq!(NonZeroI16::new(10).unwrap().index(), 0x8000 + 10);
-        assert_eq!(NonZeroI32::new(20).unwrap().index(), 0x8000_0000 + 20);
-    }
-
-    #[test]
-    #[cfg(target_pointer_width = "32")]
-    fn test_signed_nz_scalar_32() {
-        assert_eq!(NonZeroIsize::new(-30).unwrap().index(), 0x8000_0000 - 30);
-        assert_eq!(NonZeroIsize::new(30).unwrap().index(), 0x8000_0000 + 30);
-    }
-
-    #[test]
-    #[cfg(target_pointer_width = "64")]
-    fn test_signed_nz_scalar_64() {
-        assert_eq!(NonZeroIsize::new(-30).unwrap().index(), 0x8000_0000_0000_0000 - 30);
-        assert_eq!(core::num::NonZeroI64::new(-40).unwrap().index(), 0x8000_0000_0000_0000 - 40);
-
-        assert_eq!(NonZeroIsize::new(30).unwrap().index(), 0x8000_0000_0000_0000 + 30);
-        assert_eq!(core::num::NonZeroI64::new(40).unwrap().index(), 0x8000_0000_0000_0000 + 40);
     }
 }

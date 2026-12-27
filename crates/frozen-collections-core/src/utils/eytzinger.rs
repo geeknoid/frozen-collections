@@ -5,6 +5,7 @@
 //! implementation since they actually slow things down in our benchmarks. They might
 //! show value with very large lookup tables, but that's not our sweat spot.
 
+use alloc::vec;
 use core::cmp::Ordering;
 
 /// Sorts the slice in-place using the Eytzinger layout.
@@ -21,7 +22,7 @@ pub(crate) fn eytzinger_layout<T>(sorted_entries: &mut [T]) {
         y - x - 1
     }
 
-    let mut redirects = alloc::vec![usize::MAX; sorted_entries.len()];
+    let mut redirects = vec![usize::MAX; sorted_entries.len()];
     // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "get_eytzinger_index is a bijection on 0..len, so placing indices 1..len leaves the unique remaining element at index 0")]
     let range = 0..sorted_entries.len();
     for mut i in range {

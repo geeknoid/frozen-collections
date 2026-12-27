@@ -1,5 +1,3 @@
-//! Implementation of inline hash set no collisions.
-
 use crate::hashers::BridgeHasher;
 use crate::inline_maps::InlineHashMapNoCollisions;
 use crate::sets::decl_macros::{

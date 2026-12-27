@@ -183,7 +183,7 @@ jobs:
         if: success() || failure()
         run: |
           cargo +${{ env.RUST_NIGHTLY }} miri test --all-features --test omni_tests
-          cargo +${{ env.RUST_NIGHTLY }} miri test --all-features -p frozen-collections-core --lib
+          cargo +${{ env.RUST_NIGHTLY }} miri test --all-features -p frozen-collections-core --tests
 
   mutation-testing:
     if: github.event_name == 'pull_request'

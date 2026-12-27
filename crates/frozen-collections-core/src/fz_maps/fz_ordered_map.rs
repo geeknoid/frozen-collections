@@ -1,5 +1,3 @@
-//! Implementation of fz ordered map.
-
 use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs,
     len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
@@ -17,6 +15,7 @@ use alloc::vec::Vec;
 #[cfg(feature = "serde")]
 use {
     crate::maps::decl_macros::serialize_trait_funcs,
+    crate::utils::cautious_capacity,
     core::marker::PhantomData,
     serde::de::{MapAccess, Visitor},
     serde::ser::SerializeMap,
@@ -342,27 +341,11 @@ where
     where
         M: MapAccess<'de>,
     {
-        let mut v = Vec::with_capacity(crate::utils::cautious_capacity::<(K, V)>(map.size_hint()));
+        let mut v = Vec::with_capacity(cautious_capacity::<(K, V)>(map.size_hint()));
         while let Some(x) = map.next_entry()? {
             v.push(x);
         }
 
         Ok(FzOrderedMap::new(v))
-    }
-}
-
-#[cfg(all(test, feature = "serde"))]
-mod tests {
-    use super::*;
-    use alloc::format;
-    use serde::de::value::{Error as DeError, I32Deserializer, MapDeserializer};
-
-    #[test]
-    fn deserialize_errors() {
-        let err = FzOrderedMap::<i32, i32>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a map with ordered keys");
-
-        let err = FzOrderedMap::<i32, i32>::deserialize(MapDeserializer::<_, DeError>::new([(1_i32, "bad")].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
     }
 }

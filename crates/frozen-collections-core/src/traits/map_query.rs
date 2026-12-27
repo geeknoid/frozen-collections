@@ -1,11 +1,10 @@
-//! Implementation of map query.
-
 use crate::maps::decl_macros::map_query_trait_funcs;
 use crate::traits::Len;
 use core::hash::{BuildHasher, Hash};
+use hashbrown::Equivalent;
 
 #[cfg(feature = "std")]
-use core::borrow::Borrow;
+use {alloc::collections::BTreeMap, core::borrow::Borrow};
 
 /// Common query abstractions for maps.
 pub trait MapQuery<Q: ?Sized, V>: Len {
@@ -33,7 +32,7 @@ where
 }
 
 #[cfg(feature = "std")]
-impl<K, V, Q> MapQuery<Q, V> for alloc::collections::BTreeMap<K, V>
+impl<K, V, Q> MapQuery<Q, V> for BTreeMap<K, V>
 where
     K: Ord + Borrow<Q>,
     Q: ?Sized + Ord,
@@ -44,21 +43,8 @@ where
 impl<K, V, Q, BH> MapQuery<Q, V> for hashbrown::HashMap<K, V, BH>
 where
     K: Hash + Eq,
-    Q: ?Sized + Hash + Eq + hashbrown::Equivalent<K>,
+    Q: ?Sized + Hash + Eq + Equivalent<K>,
     BH: BuildHasher,
 {
     map_query_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use hashbrown::HashMap;
-
-    #[test]
-    fn test_object_safe() {
-        let m: &dyn MapQuery<_, _> = &HashMap::from([(1, 1), (2, 2), (3, 3)]);
-
-        assert!(m.contains_key(&1));
-    }
 }

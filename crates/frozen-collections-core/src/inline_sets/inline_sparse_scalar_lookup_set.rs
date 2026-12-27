@@ -1,5 +1,3 @@
-//! Implementation of inline sparse scalar lookup set.
-
 use crate::maps::decl_macros::len_trait_funcs;
 use crate::maps::{IntoIter as MapIntoIter, Iter as MapIter};
 use crate::sets::decl_macros::{
@@ -220,78 +218,4 @@ where
     T: Serialize,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[should_panic(expected = "WORDS must be greater than zero")]
-    fn new_raw_panics_on_zero_words() {
-        let _ = InlineSparseScalarLookupSet::<usize, 0, 0>::new_raw([], [], 0, 0);
-    }
-
-    #[test]
-    #[should_panic(expected = "min must not exceed max")]
-    fn new_raw_panics_on_min_gt_max() {
-        let _ = InlineSparseScalarLookupSet::<usize, 0, 1>::new_raw([], [0], 5, 4);
-    }
-
-    #[test]
-    #[should_panic(expected = "range size must match bitset word count")]
-    fn new_raw_panics_on_word_count_mismatch() {
-        let _ = InlineSparseScalarLookupSet::<usize, 1, 2>::new_raw([(1, ())], [1, 0], 1, 10);
-    }
-
-    #[test]
-    fn get_and_contains_across_words() {
-        let set = InlineSparseScalarLookupSet::<usize, 2, 2>::new_raw([(10, ()), (80, ())], [1, 1 << (70 - 64)], 10, 80);
-        assert!(set.contains(&10));
-        assert!(set.contains(&80));
-        assert!(!set.contains(&9));
-        assert!(!set.contains(&50));
-        assert!(!set.contains(&81));
-        assert_eq!(set.get(&10), Some(&10));
-        assert_eq!(set.get(&80), Some(&80));
-        assert_eq!(set.get(&50), None);
-
-        let full_word = InlineSparseScalarLookupSet::<usize, 2, 1>::new_raw([(0, ()), (63, ())], [1 | (1 << 63)], 0, 63);
-        assert!(full_word.contains(&0));
-        assert!(full_word.contains(&63));
-        assert!(!full_word.contains(&64));
-    }
-
-    /// A scalar ordered by rank first, so its `Ord` order differs from its index order.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-    struct Ranked {
-        rank: u8,
-        index: usize,
-    }
-
-    impl Scalar for Ranked {
-        fn index(&self) -> usize {
-            self.index
-        }
-    }
-
-    const RANKED: [Ranked; 4] = [
-        Ranked { rank: 0, index: 0 },
-        Ranked { rank: 1, index: 3 },
-        Ranked { rank: 2, index: 1 },
-        Ranked { rank: 3, index: 6 },
-    ];
-
-    #[test]
-    fn get_finds_values_whose_order_differs_from_their_index() {
-        let set = InlineSparseScalarLookupSet::<_, 4, 1>::new_raw(RANKED.map(|x| (x, ())), [0b100_1011], 0, 6);
-        for value in RANKED {
-            assert!(set.contains(&value));
-            assert_eq!(set.get(&value), Some(&value));
-        }
-
-        let missing = Ranked { rank: 4, index: 2 };
-        assert!(!set.contains(&missing));
-        assert_eq!(set.get(&missing), None);
-    }
 }

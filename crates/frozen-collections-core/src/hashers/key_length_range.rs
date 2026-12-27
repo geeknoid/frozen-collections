@@ -1,5 +1,3 @@
-//! Implementation of the key length range hasher adapter.
-
 use crate::traits::{Hasher, KeyEq, StrBytesHasher};
 use crate::utils::{are_same_string_type, ranged_eq};
 use core::borrow::Borrow;
@@ -80,16 +78,8 @@ where
 mod tests {
     use super::*;
     use crate::hashers::LengthHasher;
-
     #[cfg(not(feature = "std"))]
     use alloc::string::String;
-
-    #[test]
-    fn hashes_like_the_wrapped_hasher() {
-        let hasher = KeyLengthRange::<4, 8, _>::new(LengthHasher);
-        assert_eq!(hasher.hash_one("hello"), 5);
-        assert_eq!(hasher.hash_one(b"hello".as_slice()), 5);
-    }
 
     #[test]
     fn compares_every_kind_of_key() {

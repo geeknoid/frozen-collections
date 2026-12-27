@@ -1,5 +1,3 @@
-//! Implementation of filtered slot.
-
 use crate::traits::{CollectionMagnitude, cm_to_usize};
 
 /// An individual slot in a runtime hash table.
@@ -10,7 +8,7 @@ use crate::traits::{CollectionMagnitude, cm_to_usize};
 /// This is packed so that the filter doesn't introduce any padding.
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
-pub(crate) struct FilteredSlot<CM> {
+pub(super) struct FilteredSlot<CM> {
     first_index: CM,
     filter: u8,
 }
@@ -20,24 +18,24 @@ where
     CM: CollectionMagnitude,
 {
     /// Creates a new slot, whose entries start at the given index.
-    pub(crate) const fn new(first_index: CM) -> Self {
+    pub(super) const fn new(first_index: CM) -> Self {
         Self { first_index, filter: 0 }
     }
 
     /// The index of the first entry in this slot.
     #[inline]
-    pub(crate) const fn first_index(&self) -> usize {
+    pub(super) const fn first_index(&self) -> usize {
         cm_to_usize(self.first_index)
     }
 
     /// Records that this slot has an entry with the given hash code.
-    pub(crate) const fn add(&mut self, hash_code: u64) {
+    pub(super) const fn add(&mut self, hash_code: u64) {
         self.filter |= flag(hash_code);
     }
 
     /// Returns `false` if there's definitely no entry with the given hash code in this slot.
     #[inline]
-    pub(crate) const fn may_contain(&self, hash_code: u64) -> bool {
+    pub(super) const fn may_contain(&self, hash_code: u64) -> bool {
         self.filter & flag(hash_code) != 0
     }
 }

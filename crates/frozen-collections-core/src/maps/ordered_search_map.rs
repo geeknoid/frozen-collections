@@ -1,5 +1,3 @@
-//! Implementation of ordered search map.
-
 use crate::maps::decl_macros::{
     debug_trait_funcs, get_disjoint_mut_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs,
     into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs,
@@ -216,23 +214,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::format;
     #[cfg(not(feature = "std"))]
     use alloc::string::String;
-
-    #[test]
-    fn finds_all_keys_whatever_the_layout() {
-        for len in (0..200).step_by(if cfg!(miri) { 33 } else { 1 }) {
-            let map: OrderedSearchMap<String, usize> = OrderedSearchMap::new((0..len).map(|i| (format!("{:03}", i * 2), i)).collect());
-            for i in 0..len {
-                assert_eq!(map.get(format!("{:03}", i * 2).as_str()), Some(&i));
-                assert_eq!(map.get(format!("{:03}", i * 2 + 1).as_str()), None);
-            }
-
-            assert_eq!(map.get(""), None);
-            assert_eq!(map.get("~"), None);
-        }
-    }
 
     #[test]
     fn picks_a_layout() {

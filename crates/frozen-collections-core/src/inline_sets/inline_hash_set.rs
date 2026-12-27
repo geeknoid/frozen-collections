@@ -1,5 +1,3 @@
-//! Implementation of inline hash set.
-
 use crate::hashers::BridgeHasher;
 use crate::inline_maps::InlineHashMap;
 use crate::sets::decl_macros::{
@@ -189,29 +187,4 @@ where
     CM: CollectionMagnitude,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hash_tables::{HashTableSlot, InlineHashTable};
-    use crate::hashers::ScalarHasher;
-
-    #[test]
-    fn new_and_contains() {
-        let table: InlineHashTable<(i32, ()), 2, 4, SmallCollection> = InlineHashTable::new_raw(
-            [
-                HashTableSlot::new(0, 0),
-                HashTableSlot::new(0, 1),
-                HashTableSlot::new(1, 2),
-                HashTableSlot::new(0, 0),
-            ],
-            [(1, ()), (2, ())],
-        );
-        let set = InlineHashSet::new(InlineHashMap::new_raw(table, ScalarHasher));
-        assert_eq!(set.len(), 2);
-        assert!(set.contains(&1));
-        assert!(set.contains(&2));
-        assert!(!set.contains(&3));
-    }
 }

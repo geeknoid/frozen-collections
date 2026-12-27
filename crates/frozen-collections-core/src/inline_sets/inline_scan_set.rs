@@ -1,5 +1,3 @@
-//! Implementation of inline scan set.
-
 use crate::inline_maps::InlineScanMap;
 use crate::sets::decl_macros::{
     bitand_trait_funcs, bitor_trait_funcs, bitxor_trait_funcs, common_primary_funcs, debug_trait_funcs, into_iterator_ref_trait_funcs,

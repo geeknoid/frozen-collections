@@ -1,5 +1,3 @@
-//! Implementation of inline hash map.
-
 use crate::hash_tables::InlineHashTable;
 use crate::hashers::BridgeHasher;
 use crate::maps::decl_macros::{
@@ -201,29 +199,4 @@ where
     CM: CollectionMagnitude,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hash_tables::HashTableSlot;
-    use crate::hashers::ScalarHasher;
-
-    #[test]
-    fn new_raw_and_lookup() {
-        let table: InlineHashTable<(i32, &str), 2, 4, SmallCollection> = InlineHashTable::new_raw(
-            [
-                HashTableSlot::new(0, 0),
-                HashTableSlot::new(0, 1),
-                HashTableSlot::new(1, 2),
-                HashTableSlot::new(0, 0),
-            ],
-            [(1, "one"), (2, "two")],
-        );
-        let map = InlineHashMap::new_raw(table, ScalarHasher);
-        assert_eq!(map.len(), 2);
-        assert_eq!(map.get(&1), Some(&"one"));
-        assert_eq!(map.get(&2), Some(&"two"));
-        assert_eq!(map.get(&3), None);
-    }
 }

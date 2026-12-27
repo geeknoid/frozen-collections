@@ -1,8 +1,12 @@
 use core::any::TypeId;
 use core::marker::PhantomData;
+use core::mem;
 
 #[cfg(not(feature = "std"))]
 use alloc::{boxed::Box, string::String};
+
+#[cfg(feature = "compact_str")]
+use compact_str::CompactString;
 
 /// Returns whether both types are the same well-known string type, such that two values are equal exactly when their text is.
 ///
@@ -13,7 +17,7 @@ pub(crate) fn are_same_string_type<A, B>() -> bool {
 
     let is_string = a == TypeId::of::<&str>() || a == TypeId::of::<String>() || a == TypeId::of::<Box<str>>();
     #[cfg(feature = "compact_str")]
-    let is_string = is_string || a == TypeId::of::<compact_str::CompactString>();
+    let is_string = is_string || a == TypeId::of::<CompactString>();
 
     is_string && a == type_id_ignoring_lifetimes::<B>()
 }
@@ -45,7 +49,7 @@ fn type_id_ignoring_lifetimes<T>() -> TypeId {
     // SAFETY: Both types only differ in the lifetime bound of the trait object, which doesn't affect its layout. The only method
     // doesn't access any data, and the type id it returns doesn't depend on lifetimes.
     #[expect(unsafe_code, reason = "There is no safe way to get the id of a type that isn't static")]
-    let identify = unsafe { core::mem::transmute::<&dyn Identify, &(dyn Identify + 'static)>(identify) };
+    let identify = unsafe { mem::transmute::<&dyn Identify, &(dyn Identify + 'static)>(identify) };
 
     identify.id()
 }
@@ -65,7 +69,7 @@ mod tests {
         assert!(are_same_string_type::<String, String>());
         assert!(are_same_string_type::<Box<str>, Box<str>>());
         #[cfg(feature = "compact_str")]
-        assert!(are_same_string_type::<compact_str::CompactString, compact_str::CompactString>());
+        assert!(are_same_string_type::<CompactString, CompactString>());
 
         let text = String::from("text");
         assert!(same_as_borrowed::<&'static str>(&text));

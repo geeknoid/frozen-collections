@@ -1,8 +1,6 @@
-//! Implementation of payload.
-
 use crate::macros::parsing::entry::Entry;
 use crate::macros::parsing::long_form_set::SetEntry;
-use syn::parse::Parse;
+use syn::parse::{Parse, ParseStream};
 use syn::{Token, braced};
 
 #[cfg(not(feature = "std"))]
@@ -13,7 +11,7 @@ pub(crate) struct Payload {
     pub(crate) entries: Vec<Entry>,
 }
 
-pub(crate) fn parse_set_payload(input: syn::parse::ParseStream) -> syn::Result<Payload> {
+pub(super) fn parse_set_payload(input: ParseStream) -> syn::Result<Payload> {
     // { value, value, ... };
     let content;
     _ = braced!(content in input);
@@ -27,7 +25,7 @@ pub(crate) fn parse_set_payload(input: syn::parse::ParseStream) -> syn::Result<P
     })
 }
 
-pub(crate) fn parse_map_payload(input: syn::parse::ParseStream) -> syn::Result<Payload> {
+pub(super) fn parse_map_payload(input: ParseStream) -> syn::Result<Payload> {
     // { key: value, key: value, ... };
     let content;
     _ = braced!(content in input);
