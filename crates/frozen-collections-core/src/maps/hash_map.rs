@@ -8,7 +8,7 @@ use crate::maps::decl_macros::{
     map_query_trait_funcs, partial_eq_trait_funcs,
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
-use crate::traits::{CollectionMagnitude, Hasher, Len, Map, MapExtras, MapIteration, MapQuery, SmallCollection, StrBytesHasher};
+use crate::traits::{CollectionMagnitude, Hasher, KeyEq, Len, Map, MapExtras, MapIteration, MapQuery, SmallCollection, StrBytesHasher};
 use crate::utils::DeduppedVec;
 use core::fmt::{Debug, Formatter, Result};
 use core::ops::Index;
@@ -94,7 +94,7 @@ impl<K, V, Q, CM, H> Map<K, V, Q> for HashMap<K, V, CM, H>
 where
     CM: CollectionMagnitude,
     Q: ?Sized + Equivalent<K>,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
 }
 
@@ -102,7 +102,7 @@ impl<K, V, Q, CM, H> MapExtras<K, V, Q> for HashMap<K, V, CM, H>
 where
     CM: CollectionMagnitude,
     Q: ?Sized + Equivalent<K>,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
     map_extras_trait_funcs!();
 }
@@ -111,7 +111,7 @@ impl<K, V, Q, CM, H> MapQuery<Q, V> for HashMap<K, V, CM, H>
 where
     CM: CollectionMagnitude,
     Q: ?Sized + Equivalent<K>,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
     map_query_trait_funcs!();
 }
@@ -174,7 +174,7 @@ impl<Q, K, V, CM, H> Index<&Q> for HashMap<K, V, CM, H>
 where
     Q: ?Sized + Equivalent<K>,
     CM: CollectionMagnitude,
-    H: Hasher<Q>,
+    H: KeyEq<Q, K>,
 {
     index_trait_funcs!();
 }
@@ -206,7 +206,7 @@ where
     V: PartialEq,
     MT: MapQuery<K, V>,
     CM: CollectionMagnitude,
-    H: Hasher<K>,
+    H: KeyEq<K, K>,
 {
     partial_eq_trait_funcs!();
 }
@@ -216,7 +216,7 @@ where
     K: Eq,
     V: Eq,
     CM: CollectionMagnitude,
-    H: Hasher<K>,
+    H: KeyEq<K, K>,
 {
 }
 

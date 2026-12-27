@@ -40,6 +40,8 @@ where
     }
 }
 
+crate::traits::impl_key_eq_using_equivalent!([BH] BridgeHasher<BH>);
+
 #[cfg(test)]
 mod tests {
     use super::*;

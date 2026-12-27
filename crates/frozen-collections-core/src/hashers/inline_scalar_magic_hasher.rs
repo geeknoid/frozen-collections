@@ -18,6 +18,8 @@ where
     }
 }
 
+crate::traits::impl_key_eq_using_equivalent!([const MUL: u64, const SHIFT: u32] InlineScalarMagicHasher<MUL, SHIFT>);
+
 #[cfg(test)]
 mod tests {
     use super::*;

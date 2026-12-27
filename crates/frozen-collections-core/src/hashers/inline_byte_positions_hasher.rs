@@ -58,6 +58,8 @@ impl<const P0: usize, const P1: usize, const P2: usize, const P3: usize, const C
 {
 }
 
+crate::traits::impl_key_eq_using_equivalent!([const P0: usize, const P1: usize, const P2: usize, const P3: usize, const COUNT: usize, const MUL: u64] InlineBytePositionsHasher<P0, P1, P2, P3, COUNT, MUL>);
+
 #[cfg(test)]
 mod tests {
     use super::*;

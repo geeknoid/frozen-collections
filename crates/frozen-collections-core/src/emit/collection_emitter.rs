@@ -9,7 +9,7 @@ use crate::emit::collection_entry::CollectionEntry;
 use crate::emit::generator::{Generator, Output};
 use crate::hashers::{BridgeHasher, BytesHasher, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher};
 use crate::traits::{Hasher, Scalar};
-use crate::utils::{DeduppedVec, SortedAndDeduppedVec};
+use crate::utils::{DeduppedVec, RangedEq, SortedAndDeduppedVec};
 use foldhash::fast::FixedState;
 use proc_macro2::{Literal, TokenStream};
 use quote::{ToTokens, format_ident, quote};
@@ -400,7 +400,7 @@ impl CollectionEmitter {
         #[cfg(feature = "compact_str")]
         let compact_key_type: Type = parse_quote!(::frozen_collections::CompactString);
 
-        let generator = {
+        let mut generator = {
             #[cfg(feature = "compact_str")]
             {
                 if use_compact {
@@ -415,6 +415,12 @@ impl CollectionEmitter {
                 self.preflight(entries.len())?
             }
         };
+
+        let key_lengths = || entries.iter().map(|x| x.key.len());
+        generator.key_length_range = key_lengths()
+            .min()
+            .zip(key_lengths().max())
+            .filter(|&(min, max)| RangedEq::select(min, max).is_some());
 
         let output = if entries.len() < 4 {
             generator.gen_inline_scan(entries)
@@ -1091,8 +1097,8 @@ mod tests {
             .gen_inline_hash(
                 expected_dedup_str,
                 &expected_str_hasher,
-                &quote! {::frozen_collections::hashers::InlineLeftRangeHasher::<#rs, #re, ::frozen_collections::foldhash::FixedState> },
-                &quote! {::frozen_collections::hashers::InlineLeftRangeHasher::<#rs, #re, ::frozen_collections::foldhash::FixedState>::new(::frozen_collections::foldhash::FixedState::with_seed(#expected_seed))},
+                &quote! {::frozen_collections::hashers::KeyLengthRange::<5, 5, ::frozen_collections::hashers::InlineLeftRangeHasher::<#rs, #re, ::frozen_collections::foldhash::FixedState> > },
+                &quote! {::frozen_collections::hashers::KeyLengthRange::<5, 5, ::frozen_collections::hashers::InlineLeftRangeHasher::<#rs, #re, ::frozen_collections::foldhash::FixedState> >::new(::frozen_collections::hashers::InlineLeftRangeHasher::<#rs, #re, ::frozen_collections::foldhash::FixedState>::new(::frozen_collections::foldhash::FixedState::with_seed(#expected_seed)))},
             )
             .ctor
             .to_string();
@@ -1340,5 +1346,24 @@ mod tests {
             .ctor
             .to_string();
         assert_eq!(actual_str, expected_str);
+    }
+
+    #[test]
+    fn test_emit_string_collection_key_length_range() {
+        fn emit(keys: [&str; 4]) -> String {
+            let entries = keys
+                .iter()
+                .map(|k| CollectionEntry::set_entry((*k).to_string(), parse_quote!(#k)))
+                .collect();
+            CollectionEmitter::new(&parse_quote! { &'static str })
+                .const_keys(true)
+                .emit_string_collection(entries)
+                .unwrap()
+                .to_string()
+        }
+
+        assert!(emit(["alphabet", "bravo", "charlie", "delta"]).contains("KeyLengthRange :: < 5 , 8 ,"));
+        assert!(emit(["alpha", "bravo", "crane", "delta"]).contains("KeyLengthRange :: < 5 , 5 ,"));
+        assert!(!emit(["a", "bravo", "charlie", "deltas"]).contains("KeyLengthRange"));
     }
 }

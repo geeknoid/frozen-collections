@@ -28,6 +28,10 @@ pub(super) struct Generator {
     value_type: Type,
     len: TokenStream,
     gen_set: bool,
+
+    /// The range of key lengths in bytes, when string keys can benefit from a specialized comparison.
+    pub(super) key_length_range: Option<(usize, usize)>,
+
     #[cfg(feature = "macros")]
     pub(super) fz_string_ctor: FzStringCtor,
 }
@@ -44,6 +48,7 @@ impl Generator {
             value_type: value_type.map_or_else(|| parse_quote!(()), Clone::clone),
             len: Self::inject_underscores(Literal::usize_unsuffixed(len).to_token_stream()),
             gen_set: value_type.is_none(),
+            key_length_range: None,
             #[cfg(feature = "macros")]
             fz_string_ctor: FzStringCtor::New,
         }
@@ -201,6 +206,15 @@ impl Generator {
         let value_type = &self.value_type;
         let len = &self.len;
         let (ht, magnitude, num_slots, collisions) = self.gen_inline_hash_table_components(entries, hasher);
+
+        let (hasher_type, hasher_ctor) = if let Some((min, max)) = self.key_length_range {
+            let min = Self::inject_underscores(Literal::usize_unsuffixed(min).to_token_stream());
+            let max = Self::inject_underscores(Literal::usize_unsuffixed(max).to_token_stream());
+            let wrapper = quote!(::frozen_collections::hashers::KeyLengthRange::<#min, #max, #hasher_type>);
+            (wrapper.clone(), quote!(#wrapper::new(#hasher_ctor)))
+        } else {
+            (hasher_type.clone(), hasher_ctor.clone())
+        };
 
         let mut ty = if collisions {
             quote!(::frozen_collections::inline_maps::InlineHashMap)

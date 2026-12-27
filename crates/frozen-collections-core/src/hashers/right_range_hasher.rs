@@ -72,6 +72,8 @@ where
 
 impl<BH> StrBytesHasher for RightRangeHasher<BH> where BH: BuildHasher {}
 
+crate::traits::impl_key_eq_using_equivalent!([BH] RightRangeHasher<BH>);
+
 #[cfg(test)]
 mod tests {
     use super::*;

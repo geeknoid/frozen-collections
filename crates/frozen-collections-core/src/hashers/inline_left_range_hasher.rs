@@ -63,6 +63,8 @@ impl<const RANGE_START: usize, const RANGE_END: usize, BH> StrBytesHasher for In
 {
 }
 
+crate::traits::impl_key_eq_using_equivalent!([const RANGE_START: usize, const RANGE_END: usize, BH] InlineLeftRangeHasher<RANGE_START, RANGE_END, BH>);
+
 #[cfg(test)]
 mod tests {
     use super::*;

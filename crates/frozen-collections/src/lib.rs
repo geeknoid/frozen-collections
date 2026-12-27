@@ -249,7 +249,7 @@ pub use frozen_collections_core::traits::{Map, MapExtras, MapIteration, MapQuery
 
 #[doc(hidden)]
 pub use frozen_collections_core::traits::{
-    CollectionMagnitude, Hasher, LargeCollection, Len, MediumCollection, SmallCollection, StrBytesHasher,
+    CollectionMagnitude, Hasher, KeyEq, LargeCollection, Len, MediumCollection, SmallCollection, StrBytesHasher,
 };
 
 #[cfg(feature = "compact_str")]
@@ -1183,7 +1183,7 @@ pub mod inline_sets {
 pub mod hashers {
     pub use frozen_collections_core::hashers::{
         BridgeHasher, BytesHasher, InlineBytePositionsHasher, InlineLeftRangeHasher, InlineRightRangeHasher, InlineScalarMagicHasher,
-        LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher,
+        KeyLengthRange, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher,
     };
 }
 

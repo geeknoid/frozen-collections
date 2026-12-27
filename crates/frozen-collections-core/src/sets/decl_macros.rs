@@ -79,7 +79,7 @@ macro_rules! hash_primary_funcs {
         pub fn get<Q>(&self, value: &Q) -> Option<&T>
         where
             Q: ?Sized + Equivalent<T>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, T>,
         {
             Some(self.map.get_key_value(value)?.0)
         }
@@ -90,7 +90,7 @@ macro_rules! hash_primary_funcs {
         pub fn contains<Q>(&self, value: &Q) -> bool
         where
             Q: ?Sized + Equivalent<T>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, T>,
         {
             self.get(value).is_some()
         }

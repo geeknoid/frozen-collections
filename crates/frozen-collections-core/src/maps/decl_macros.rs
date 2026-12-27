@@ -411,10 +411,10 @@ macro_rules! hash_primary_funcs {
         pub fn get<Q>(&self, key: &Q) -> Option<&V>
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             self.entries
-                .find(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
+                .find(self.hasher.hash_one(key), |entry| self.hasher.key_eq(key, &entry.0))
                 .map(|(_, v)| v)
         }
 
@@ -423,10 +423,10 @@ macro_rules! hash_primary_funcs {
         pub fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V>
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             self.entries
-                .find_mut(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
+                .find_mut(self.hasher.hash_one(key), |entry| self.hasher.key_eq(key, &entry.0))
                 .map(|(_, v)| v)
         }
 
@@ -435,10 +435,10 @@ macro_rules! hash_primary_funcs {
         pub fn get_key_value<Q>(&self, key: &Q) -> Option<(&K, &V)>
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             self.entries
-                .find(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
+                .find(self.hasher.hash_one(key), |entry| self.hasher.key_eq(key, &entry.0))
                 .map(|(k, v)| (k, v))
         }
 
@@ -448,10 +448,10 @@ macro_rules! hash_primary_funcs {
         pub fn contains_key<Q>(&self, key: &Q) -> bool
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             self.entries
-                .contains(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
+                .contains(self.hasher.hash_one(key), |entry| self.hasher.key_eq(key, &entry.0))
         }
 
         /// Returns a reference to the value corresponding to the raw UTF-8 byte slice key,
@@ -465,7 +465,7 @@ macro_rules! hash_primary_funcs {
         {
             let key = key.as_ref();
             self.entries
-                .find(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .find(self.hasher.hash_one(key), |entry| self.hasher.bytes_eq(key, entry.0.as_ref().as_bytes()))
                 .map(|(_, v)| v)
         }
 
@@ -480,7 +480,7 @@ macro_rules! hash_primary_funcs {
         {
             let key = key.as_ref();
             self.entries
-                .find_mut(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .find_mut(self.hasher.hash_one(key), |entry| self.hasher.bytes_eq(key, entry.0.as_ref().as_bytes()))
                 .map(|(_, v)| v)
         }
 
@@ -495,7 +495,7 @@ macro_rules! hash_primary_funcs {
         {
             let key = key.as_ref();
             self.entries
-                .find(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .find(self.hasher.hash_one(key), |entry| self.hasher.bytes_eq(key, entry.0.as_ref().as_bytes()))
                 .map(|(k, v)| (k, v))
         }
 
@@ -510,24 +510,24 @@ macro_rules! hash_primary_funcs {
         {
             let key = key.as_ref();
             self.entries
-                .contains(self.hasher.hash_one(key), |entry| entry.0.as_ref().as_bytes() == key)
+                .contains(self.hasher.hash_one(key), |entry| self.hasher.bytes_eq(key, entry.0.as_ref().as_bytes()))
         }
 
         #[inline]
         fn find_index<Q>(&self, key: &Q) -> Option<usize>
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             self.entries
-                .find_index(self.hasher.hash_one(key), |entry| key.equivalent(&entry.0))
+                .find_index(self.hasher.hash_one(key), |entry| self.hasher.key_eq(key, &entry.0))
         }
 
         #[doc = include_str!("../doc_snippets/get_disjoint_mut.md")]
         pub fn get_disjoint_mut<Q, const N: usize>(&mut self, keys: [&Q; N]) -> [Option<&mut V>; N]
         where
             Q: ?Sized + Eq + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             get_disjoint_mut_funcs!(@safe_body, self, keys, self.entries.entries_mut(), .1);
         }
@@ -537,7 +537,7 @@ macro_rules! hash_primary_funcs {
         pub unsafe fn get_disjoint_unchecked_mut<Q, const N: usize>(&mut self, keys: [&Q; N]) -> [Option<&mut V>; N]
         where
             Q: ?Sized + Equivalent<K>,
-            H: Hasher<Q>,
+            H: KeyEq<Q, K>,
         {
             get_disjoint_mut_funcs!(@unsafe_body, self, keys, self.entries.entries_mut(), .1);
         }

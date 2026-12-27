@@ -63,6 +63,8 @@ where
 
 impl<BH> StrBytesHasher for BytesHasher<BH> where BH: BuildHasher {}
 
+crate::traits::impl_key_eq_using_equivalent!([BH] BytesHasher<BH>);
+
 #[cfg(test)]
 mod tests {
     use super::*;

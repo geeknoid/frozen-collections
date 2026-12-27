@@ -4,11 +4,13 @@ pub(crate) use bitvec::*;
 pub(crate) use dedup::*;
 pub(crate) use eytzinger::*;
 pub(crate) use hints::*;
+pub(crate) use ranged_eq::*;
 
 mod bitvec;
 mod dedup;
 mod eytzinger;
 mod hints;
+mod ranged_eq;
 
 /// Caps a `serde` `size_hint` to prevent excessive pre-allocation from untrusted input.
 #[cfg(feature = "serde")]

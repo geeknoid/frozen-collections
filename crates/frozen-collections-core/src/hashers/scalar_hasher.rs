@@ -18,6 +18,8 @@ where
     }
 }
 
+crate::traits::impl_key_eq_using_equivalent!([] ScalarHasher);
+
 #[cfg(test)]
 mod tests {
     use super::ScalarHasher;
