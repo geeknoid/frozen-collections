@@ -139,5 +139,13 @@ mod tests {
         assert_eq!(table.find_mut(3, |e| *e == 30), Some(&mut 30));
         assert_eq!(table.find_index(3, |e| *e == 30), Some(2));
         assert!(table.find(2, |_| true).is_none());
+
+        // looks at the right slot, but nothing in there matches
+        assert_eq!(table.find(3, |e| *e == 10), None);
+        assert!(!table.contains(3, |e| *e == 10));
+        assert_eq!(table.find_mut(3, |e| *e == 10), None);
+        assert_eq!(table.find_index(3, |e| *e == 10), None);
+
+        assert_eq!(table.entries_mut(), [10, 20, 30]);
     }
 }
