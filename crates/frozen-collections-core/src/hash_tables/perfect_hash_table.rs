@@ -288,6 +288,7 @@ impl Buckets {
     }
 
     fn len(&self, bucket: usize) -> usize {
+        // #[gamma::skip(arith.sub_to_add, tag = "timeout", reason = "With the wrong costs, buckets keep evicting each other for a very long time")]
         self.starts[bucket + 1] - self.starts[bucket]
     }
 }

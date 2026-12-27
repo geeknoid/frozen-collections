@@ -1800,6 +1800,9 @@ mod tests {
         assert_eq!((plan.analysis, plan.num_hash_slots), (SliceKeyAnalysisResult::General, None));
         assert!(plan.positions.is_some());
         assert!(plan.layout.is_none());
+        let slices: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
+        assert!(StringHashPlan::find_perfect_layout(&slices, 1).is_none());
+
         keys.truncate(MAX_INLINE_LAYOUT_KEYS);
         assert!(plan_for(&keys, 1).layout.is_some());
     }
