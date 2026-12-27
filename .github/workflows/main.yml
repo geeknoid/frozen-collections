@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: '0 6 * * 1'
 
+# A new commit on a pull request cancels the run for the previous one. All other runs are left alone.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   testing:
     runs-on: ${{ matrix.os }}
