@@ -435,13 +435,8 @@ mod tests {
 
     #[test]
     fn finds_all_entries() {
-        let lens: Vec<u64> = if cfg!(miri) {
-            vec![1, 2, 10, 100]
-        } else {
-            (1..200).chain([1000, 5000]).collect()
-        };
-
-        for len in lens {
+        let is_enabled = |len: &u64| !cfg!(miri) || [1, 2, 10, 100].contains(len);
+        for len in (1..200).chain([1000, 5000]).filter(is_enabled) {
             let mut table = table(0..len, |&x| mix(x)).unwrap();
             assert_eq!(table.len() as u64, len);
 
