@@ -25,11 +25,8 @@ Every case probes `N` present keys and `N` absent keys (50% hit rate). Collectio
 
 ## Environment
 
-- **Command:** `scripts/perf_report.rs`
-- **Host:** `MARTIN-RTX` (unknown, 20 logical CPUs, `Linux 6.18.58.1-microsoft-standard-WSL2`, `aarch64`)
 - **Rust toolchain:** `rustc 1.101.0 (4fe83d837 2026-12-22)` (`cargo 1.101.0 (6b5fa4792 2026-12-16)`); target `aarch64-unknown-linux-gnu`
 - **Measurement tools:** `valgrind-3.26.0`, `gungraun-runner 0.20.0`
-- **Source:** revision `21188a2379044d5b48b1c6cd07e9d6a1a9a9a5fd` (clean working tree)
 
 ## Benchmark Results
 
