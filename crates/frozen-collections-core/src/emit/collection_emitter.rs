@@ -297,6 +297,8 @@ impl CollectionEmitter {
     ///
     /// If the emitter's value type has been set, this emits a map. Otherwise, it emits a set.
     ///
+    /// The order of the keys must be the same on the machine running the emitter and on the target.
+    ///
     /// # Errors
     ///
     /// This function fails if the emitter was misconfigured.
@@ -321,6 +323,8 @@ impl CollectionEmitter {
     /// Emits a frozen scalar collection.
     ///
     /// If the emitter's value type has been set, this emits a map. Otherwise, it emits a set.
+    ///
+    /// The order of the keys must be the same on the machine running the emitter and on the target.
     ///
     /// # Errors
     ///
@@ -348,7 +352,8 @@ impl CollectionEmitter {
                 if entries.len() < 8 {
                     generator.gen_inline_scan(entries.into())
                 } else if K::TARGET_DEPENDENT_LOW_BITS {
-                    // The index isn't good for anything, but the order of the keys is the same everywhere.
+                    // The index isn't good for anything, but like for ordered collections, the order of the keys has to be the
+                    // same everywhere.
                     generator.gen_inline_eytzinger_search(entries)
                 } else {
                     // Magic hashing consumes every index bit, so it needs the index computed here on the host to match the
@@ -1138,6 +1143,7 @@ mod tests {
 
         let offsets = emit(|i| Offset(1 << i));
         assert!(offsets.contains("InlineEytzingerSearchSet"), "{offsets}");
+        assert_eq!(Offset(1).index(), 1_isize.index(), "nothing else uses the index");
 
         // only the upper bits depend on the target
         let numbers = emit(|i| 1_isize << i);

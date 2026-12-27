@@ -178,6 +178,18 @@ mod spread_scalar_hasher {
             assert!(slots.len() > 200, "step={step}, {} slots", slots.len());
         }
     }
+
+    /// Otherwise, anyone could come up with keys that end up in the same slot.
+    #[test]
+    fn hash_codes_are_not_predictable() {
+        let hash_codes: std::collections::HashSet<[u64; 4]> = (0..16)
+            .map(|_| {
+                let hasher = SpreadScalarHasher::default();
+                [0_u64, 1, 2, 1 << 40].map(|x| hasher.hash_one(&x))
+            })
+            .collect();
+        assert!(hash_codes.len() > 1);
+    }
 }
 
 mod stable_state {
