@@ -716,13 +716,24 @@ impl CollectionEmitter {
 ///
 /// Other types may have their own idea of what makes them equivalent to a string.
 fn is_string_type(ty: &Type) -> bool {
+    const PATHS: [&str; 9] = [
+        "String",
+        "std::string::String",
+        "alloc::string::String",
+        "Box<str>",
+        "std::boxed::Box<str>",
+        "alloc::boxed::Box<str>",
+        "CompactString",
+        "compact_str::CompactString",
+        "frozen_collections::CompactString",
+    ];
+
     match ty {
         Type::Reference(reference) => matches!(&*reference.elem, Type::Path(path) if path.path.is_ident("str")),
-        Type::Path(path) => path
-            .path
-            .segments
-            .last()
-            .is_some_and(|segment| segment.ident == "String" || segment.ident == "CompactString" || *segment == parse_quote!(Box<str>)),
+        Type::Path(path) => {
+            let path = path.to_token_stream().to_string().replace(' ', "");
+            PATHS.contains(&path.trim_start_matches("::"))
+        }
         _ => false,
     }
 }
@@ -1888,13 +1899,17 @@ mod tests {
         let keys = ["alpha", "bravo", "crane", "delta"];
         #[cfg(feature = "macros")]
         assert!(emit_with(CollectionEmitter::new_with_inferred_key_type(), keys).contains("KeyLengthRange"));
-        let types: [(Type, bool); 9] = [
+        let types: [(Type, bool); 13] = [
             (parse_quote!(&str), true),
             (parse_quote!(String), true),
             (parse_quote!(std::string::String), true),
             (parse_quote!(Box<str>), true),
             (parse_quote!(::frozen_collections::CompactString), true),
+            (parse_quote!(::std::boxed::Box<str>), true),
             (parse_quote!(MyKey), false),
+            (parse_quote!(my::String), false),
+            (parse_quote!(my::CompactString), false),
+            (parse_quote!(<MyKey as Trait>::String), false),
             (parse_quote!(Box<MyKey>), false),
             (parse_quote!(&'static MyKey), false),
             (parse_quote!((String, String)), false),
