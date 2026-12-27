@@ -30,7 +30,6 @@ use {
 #[doc = include_str!("../doc_snippets/about.md")]
 #[doc = include_str!("../doc_snippets/hash_warning.md")]
 ///
-#[derive(Clone)]
 pub struct HashMap<K, V, CM = SmallCollection, H = BridgeHasher> {
     entries: HashTable<(K, V), CM>,
     hasher: H,
@@ -97,6 +96,21 @@ where
 
     hash_primary_funcs!();
     common_primary_funcs!(non_const_len, entries entries);
+}
+
+impl<K, V, CM, H> Clone for HashMap<K, V, CM, H>
+where
+    K: Clone,
+    V: Clone,
+    CM: CollectionMagnitude,
+    H: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            entries: self.entries.clone(),
+            hasher: self.hasher.clone(),
+        }
+    }
 }
 
 impl<K, V, CM, H> Default for HashMap<K, V, CM, H>
@@ -295,10 +309,10 @@ mod tests {
         let entries = || DeduppedVec::using_eq(vec![("a", 1), ("bb", 2)], |x, y| x.0 == y.0);
 
         let map = HashMap::<_, _, SmallCollection, _>::from_dedupped_with_num_hash_slots(entries(), LengthHasher, Some(64)).unwrap();
-        assert_eq!(map.entries.slots.len(), 64);
+        assert_eq!(map.entries.num_hash_slots(), 64);
         assert_eq!(map.get("bb"), Some(&2));
 
         let map = HashMap::<_, _, SmallCollection, _>::from_dedupped(entries(), LengthHasher).unwrap();
-        assert_eq!(map.entries.slots.len(), 2);
+        assert_eq!(map.entries.num_hash_slots(), 2);
     }
 }

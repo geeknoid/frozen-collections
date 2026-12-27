@@ -358,7 +358,7 @@ impl Generator {
         let ht = HashTable::<_, LargeCollection>::with_num_hash_slots(entries, |x| hasher.hash_one(&x.key), self.num_hash_slots)
             .expect("failed to create hash table");
         let collisions = ht.has_collisions();
-        let slots = ht.slots;
+        let slots = ht.inline_slots();
         let num_slots = Literal::usize_unsuffixed(slots.len());
         let entries = ht.entries;
         let magnitude = Self::collection_magnitude(entries.len());
