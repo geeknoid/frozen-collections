@@ -32,6 +32,9 @@ pub(super) struct Generator {
     /// The range of key lengths in bytes, when string keys can benefit from a specialized comparison.
     pub(super) key_length_range: Option<(usize, usize)>,
 
+    /// The number of hash slots to use for hash tables, when known to produce no collisions.
+    pub(super) num_hash_slots: Option<usize>,
+
     #[cfg(feature = "macros")]
     pub(super) fz_string_ctor: FzStringCtor,
 }
@@ -49,6 +52,7 @@ impl Generator {
             len: Self::inject_underscores(Literal::usize_unsuffixed(len).to_token_stream()),
             gen_set: value_type.is_none(),
             key_length_range: None,
+            num_hash_slots: None,
             #[cfg(feature = "macros")]
             fz_string_ctor: FzStringCtor::New,
         }
@@ -351,7 +355,8 @@ impl Generator {
         let value_type = &self.value_type;
         let len = &self.len;
 
-        let ht = HashTable::<_, LargeCollection>::new(entries, |x| hasher.hash_one(&x.key)).expect("failed to create hash table");
+        let ht = HashTable::<_, LargeCollection>::with_num_hash_slots(entries, |x| hasher.hash_one(&x.key), self.num_hash_slots)
+            .expect("failed to create hash table");
         let collisions = ht.has_collisions();
         let slots = ht.slots;
         let num_slots = Literal::usize_unsuffixed(slots.len());

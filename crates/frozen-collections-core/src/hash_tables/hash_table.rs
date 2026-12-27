@@ -35,6 +35,17 @@ where
     ///
     /// This function assumes that there are no duplicates in the input vector.
     pub(crate) fn new(entries: DeduppedVec<T>, hash: impl Fn(&T) -> u64) -> Result<Self, String> {
+        Self::with_num_hash_slots(entries, hash, None)
+    }
+
+    /// Creates a new hash table with a specific number of hash slots, or with a suitable number if `None`.
+    ///
+    /// This function assumes that there are no duplicates in the input vector.
+    pub(crate) fn with_num_hash_slots(
+        entries: DeduppedVec<T>,
+        hash: impl Fn(&T) -> u64,
+        num_hash_slots: Option<usize>,
+    ) -> Result<Self, String> {
         if entries.is_empty() {
             return Ok(Self::default());
         } else if entries.len() > CM::MAX_CAPACITY {
@@ -42,7 +53,7 @@ where
         }
 
         let hashes: Vec<u64> = entries.iter().map(&hash).collect();
-        let num_hash_slots = analyze_hash_codes(hashes.iter().copied()).num_hash_slots;
+        let num_hash_slots = num_hash_slots.unwrap_or_else(|| analyze_hash_codes(hashes.iter().copied()).num_hash_slots);
         debug_assert!(num_hash_slots.is_power_of_two(), "num_hash_slots must be a power of two");
         let mask = (num_hash_slots as u64) - 1;
 
@@ -148,5 +159,16 @@ mod tests {
         let colliding_entries = DeduppedVec::using_eq(vec![(0u64, 'a'), (0u64, 'b'), (1u64, 'c')], |a, b| a == b);
         let colliding_table = HashTable::<(u64, char), SmallCollection>::new(colliding_entries, |&(h, _)| h).unwrap();
         assert!(colliding_table.has_collisions());
+    }
+
+    #[test]
+    fn with_num_hash_slots_honors_the_requested_size() {
+        let entries = || DeduppedVec::using_eq(vec![0u64, 1, 2], |a, b| a == b);
+        let table = HashTable::<u64, SmallCollection>::with_num_hash_slots(entries(), |&x| x, Some(16)).unwrap();
+        assert_eq!(table.slots.len(), 16);
+        assert_eq!(table.find(2, |&x| x == 2), Some(&2));
+
+        let table = HashTable::<u64, SmallCollection>::with_num_hash_slots(entries(), |&x| x, None).unwrap();
+        assert_eq!(table.slots.len(), 4);
     }
 }
