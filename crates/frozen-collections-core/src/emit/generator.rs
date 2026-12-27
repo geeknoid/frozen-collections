@@ -3,7 +3,7 @@
 #![expect(clippy::needless_pass_by_value, reason = "Expected in syn-related code")]
 
 use crate::emit::collection_entry::CollectionEntry;
-use crate::hash_tables::HashTable;
+use crate::hash_tables::{HashTable, InlineLayout};
 use crate::traits::{CollectionMagnitude, Hasher, LargeCollection, MediumCollection, Scalar, SmallCollection};
 use crate::utils::{DeduppedVec, SortedAndDeduppedVec};
 use alloc::vec;
@@ -35,8 +35,19 @@ pub(super) struct Generator {
     /// The number of hash slots to use for hash tables, when known to produce no collisions.
     pub(super) num_hash_slots: Option<usize>,
 
+    /// The layout to use for a perfect hash table, when regular hash tables have collisions.
+    pub(super) perfect_layout: Option<PerfectLayout>,
+
     #[cfg(feature = "macros")]
     pub(super) fz_string_ctor: FzStringCtor,
+}
+
+#[derive(Debug)]
+pub(super) struct PerfectLayout {
+    pub(super) layout: InlineLayout,
+
+    /// Whether keys are slow enough to compare to make tags worthwhile.
+    pub(super) use_tags: bool,
 }
 
 pub(super) struct Output {
@@ -53,6 +64,7 @@ impl Generator {
             gen_set: value_type.is_none(),
             key_length_range: None,
             num_hash_slots: None,
+            perfect_layout: None,
             #[cfg(feature = "macros")]
             fz_string_ctor: FzStringCtor::New,
         }
@@ -209,8 +221,6 @@ impl Generator {
         let key_type = &self.key_type;
         let value_type = &self.value_type;
         let len = &self.len;
-        let (ht, magnitude, num_slots, collisions) = self.gen_inline_hash_table_components(entries, hasher);
-
         let (hasher_type, hasher_ctor) = if let Some((min, max)) = self.key_length_range {
             let min = Self::inject_underscores(Literal::usize_unsuffixed(min).to_token_stream());
             let max = Self::inject_underscores(Literal::usize_unsuffixed(max).to_token_stream());
@@ -220,6 +230,11 @@ impl Generator {
             (hasher_type.clone(), hasher_ctor.clone())
         };
 
+        if let Some(perfect) = &self.perfect_layout {
+            return self.gen_inline_perfect_hash(entries, hasher, &hasher_type, &hasher_ctor, perfect);
+        }
+
+        let (ht, magnitude, num_slots, collisions) = self.gen_inline_hash_table_components(entries, hasher);
         let mut ty = if collisions {
             quote!(::frozen_collections::inline_maps::InlineHashMap)
         } else {
@@ -239,6 +254,82 @@ impl Generator {
 
             generics = quote!(<#key_type, #len, #num_slots, #magnitude, #hasher_type>);
             type_sig = quote!(#ty::#generics);
+            ctor = quote!(#type_sig::new(#ctor));
+        }
+
+        Output { ctor, type_sig }
+    }
+
+    fn gen_inline_perfect_hash<K, H>(
+        &self,
+        entries: DeduppedVec<CollectionEntry<K>>,
+        hasher: &H,
+        hasher_type: &TokenStream,
+        hasher_ctor: &TokenStream,
+        perfect: &PerfectLayout,
+    ) -> Output
+    where
+        H: Hasher<K>,
+    {
+        let key_type = &self.key_type;
+        let value_type = &self.value_type;
+        let len = &self.len;
+
+        let num_entries = entries.len();
+        let mut entries: Vec<_> = entries
+            .into_vec()
+            .into_iter()
+            .map(|entry| (hasher.hash_one(&entry.key), entry))
+            .collect();
+        entries.sort_by_key(|(hash_code, _)| perfect.layout.index(*hash_code, num_entries));
+
+        // better to fail here than to generate a collection which can't find its keys
+        assert!(
+            entries
+                .iter()
+                .enumerate()
+                .all(|(i, (hash_code, _))| perfect.layout.index(*hash_code, num_entries) == i),
+            "the layout must have been made for the same hash codes"
+        );
+
+        let pilots = perfect.layout.pilots.iter().map(|&pilot| Literal::u8_unsuffixed(pilot));
+        let num_buckets = Literal::usize_unsuffixed(perfect.layout.pilots.len());
+
+        let tags: Vec<_> = if perfect.use_tags {
+            entries
+                .iter()
+                .map(|(hash_code, _)| Literal::u8_unsuffixed(InlineLayout::tag(*hash_code)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let num_tags = Literal::usize_unsuffixed(tags.len());
+        let entries = entries.iter().map(|(_, entry)| entry);
+
+        let table = quote!(::frozen_collections::hash_tables::InlinePerfectHashTable::<(#key_type, #value_type), #len, #num_buckets, #num_tags>::new_raw(
+            [
+            #(
+                #pilots,
+            )*
+            ],
+            [
+            #(
+                #tags,
+            )*
+            ],
+            [
+            #(
+                #entries,
+            )*
+            ],
+        ));
+
+        let mut type_sig = quote!(::frozen_collections::inline_maps::InlinePerfectHashMap::<#key_type, #value_type, #len, #num_buckets, #num_tags, #hasher_type>);
+        let mut ctor = quote!(#type_sig::new_raw(#table, #hasher_ctor));
+
+        if self.gen_set {
+            type_sig =
+                quote!(::frozen_collections::inline_sets::InlinePerfectHashSet::<#key_type, #len, #num_buckets, #num_tags, #hasher_type>);
             ctor = quote!(#type_sig::new(#ctor));
         }
 

@@ -1169,16 +1169,16 @@ pub mod maps {
 #[doc(hidden)]
 pub mod inline_maps {
     pub use frozen_collections_core::inline_maps::{
-        InlineDenseScalarLookupMap, InlineEytzingerSearchMap, InlineHashMap, InlineHashMapNoCollisions, InlineScanMap,
-        InlineSparseScalarLookupMap,
+        InlineDenseScalarLookupMap, InlineEytzingerSearchMap, InlineHashMap, InlineHashMapNoCollisions, InlinePerfectHashMap,
+        InlineScanMap, InlineSparseScalarLookupMap,
     };
 }
 
 #[doc(hidden)]
 pub mod inline_sets {
     pub use frozen_collections_core::inline_sets::{
-        InlineDenseScalarLookupSet, InlineEytzingerSearchSet, InlineHashSet, InlineHashSetNoCollisions, InlineScanSet,
-        InlineSparseScalarLookupSet,
+        InlineDenseScalarLookupSet, InlineEytzingerSearchSet, InlineHashSet, InlineHashSetNoCollisions, InlinePerfectHashSet,
+        InlineScanSet, InlineSparseScalarLookupSet,
     };
 }
 
@@ -1192,7 +1192,7 @@ pub mod hashers {
 
 #[doc(hidden)]
 pub mod hash_tables {
-    pub use frozen_collections_core::hash_tables::{HashTableSlot, InlineHashTable, InlineHashTableNoCollisions};
+    pub use frozen_collections_core::hash_tables::{HashTableSlot, InlineHashTable, InlineHashTableNoCollisions, InlinePerfectHashTable};
 }
 
 #[doc(hidden)]

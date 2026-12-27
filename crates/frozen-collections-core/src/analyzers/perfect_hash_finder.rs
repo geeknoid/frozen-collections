@@ -1,5 +1,7 @@
 //! Searches for hash functions that don't produce any collisions.
 
+#[cfg(any(feature = "emit", feature = "macros"))]
+use crate::analyzers::analyze_hash_codes;
 use crate::utils::BitVec;
 
 /// A hash function that places every key in its own slot.
@@ -96,6 +98,20 @@ pub(crate) fn find_perfect_hash(num_keys: usize, first_seed: u64, effort: Effort
     best
 }
 
+/// Returns whether a hash table has any collisions, given its number of slots, or `None` for a suitable number.
+#[cfg(any(feature = "emit", feature = "macros"))]
+pub(crate) fn has_collisions(hash_codes: &[u64], num_hash_slots: Option<usize>) -> bool {
+    let num_hash_slots = num_hash_slots.unwrap_or_else(|| analyze_hash_codes(hash_codes.iter().copied()).num_hash_slots);
+    let mut used = BitVec::with_capacity(num_hash_slots);
+    hash_codes.iter().any(|hash_code| {
+        #[expect(clippy::cast_possible_truncation, reason = "Truncation ok on 32 bit systems")]
+        let slot = (hash_code & (num_hash_slots as u64 - 1)) as usize;
+        let collides = used.get(slot);
+        used.set(slot);
+        collides
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,5 +201,18 @@ mod tests {
         assert_eq!(calls.get(), 1 << 13);
 
         assert_eq!(find_perfect_hash(4, 7, Effort::RUNTIME, |_, i| i as u64), Some(found(7, 32)));
+    }
+
+    #[cfg(any(feature = "emit", feature = "macros"))]
+    #[test]
+    fn notices_collisions() {
+        assert!(!has_collisions(&[], Some(4)));
+        assert!(!has_collisions(&[0, 1, 2, 7], Some(4)));
+        assert!(has_collisions(&[0, 1, 2, 4], Some(4)));
+        assert!(!has_collisions(&[0, 1, 2, 4], Some(8)));
+
+        // finds a suitable size by itself
+        assert!(!has_collisions(&[0, 1, 2, 4], None));
+        assert!(has_collisions(&[1, 1, 2, 3], None));
     }
 }

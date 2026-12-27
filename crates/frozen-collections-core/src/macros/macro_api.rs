@@ -285,7 +285,8 @@ mod tests {
             s.append_all(quote!(#i,));
         }
 
-        s.append_all(quote!(12322225));
+        // uses the only hash slot which is still free
+        s.append_all(quote!(16777216));
         let s = TokenTree::Group(Group::new(Brace, s)).to_token_stream();
 
         let r = fz_scalar_set_macro(s).unwrap();
