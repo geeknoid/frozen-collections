@@ -1,5 +1,3 @@
-//! Implementation of hash table.
-
 use alloc::vec;
 use core::ops::Range;
 
@@ -37,7 +35,7 @@ where
     ///
     /// This function assumes that there are no duplicates in the input vector.
     #[cfg(test)]
-    pub(crate) fn new(entries: DeduppedVec<T>, hash: impl Fn(&T) -> u64) -> Result<Self, String> {
+    pub(super) fn new(entries: DeduppedVec<T>, hash: impl Fn(&T) -> u64) -> Result<Self, String> {
         Self::with_num_hash_slots(entries, hash, None)
     }
 
@@ -201,6 +199,18 @@ where
         extra_comparisons > self.entries.len() as u64
     }
 
+    /// Returns whether so many entries share a single slot that somebody may have picked them on purpose.
+    ///
+    /// Even with billions of entries, it's very unlikely for a decent hash function to get there.
+    pub(crate) fn has_long_slots(&self) -> bool {
+        const MAX_ENTRIES_PER_SLOT: usize = 16;
+
+        self.slots
+            .iter()
+            .zip(self.slots.iter().skip(1))
+            .any(|(slot, next_slot)| next_slot.first_index() - slot.first_index() > MAX_ENTRIES_PER_SLOT)
+    }
+
     /// The slots in the form used by inline hash tables.
     #[cfg(any(feature = "emit", feature = "macros"))]
     pub(crate) fn inline_slots(&self) -> Vec<HashTableSlot<CM>> {
@@ -242,6 +252,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::traits::MediumCollection;
 
     #[test]
     fn new_rejects_excess_entries_with_exact_error() {
@@ -343,5 +354,19 @@ mod tests {
         assert!(!has_clumps(12, 4));
         assert!(has_clumps(16, 4));
         assert!(!has_clumps(16, 16));
+    }
+
+    #[test]
+    fn has_long_slots_when_a_single_slot_is_overused() {
+        let has_long_slots = |shared: u64| {
+            let codes = (0..shared).map(|i| i * 1024).chain(1..1000).collect();
+            let table = HashTable::<u64, MediumCollection>::new(DeduppedVec::using_eq(codes, |a, b| a == b), |&x| x).unwrap();
+            assert!(!table.has_clumps());
+            table.has_long_slots()
+        };
+
+        assert!(!has_long_slots(1));
+        assert!(!has_long_slots(16));
+        assert!(has_long_slots(17));
     }
 }

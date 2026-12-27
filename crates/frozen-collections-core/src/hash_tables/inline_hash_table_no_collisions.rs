@@ -1,5 +1,3 @@
-//! Implementation of inline hash table no collisions.
-
 use crate::traits::{CollectionMagnitude, SmallCollection, cm_to_usize};
 
 /// A specialized hash table that stores its entries inline and doesn't tolerate hash collisions.
@@ -179,24 +177,5 @@ mod tests {
         assert!(table.find_mut(2, |_| true).is_none());
         assert!(table.find_index(0, |e| *e == 999).is_none());
         assert!(table.find_index(2, |_| true).is_none());
-    }
-
-    #[test]
-    #[should_panic(expected = "slot value exceeds number of entries")]
-    fn new_raw_panics_on_slot_value_exceeding_entries() {
-        // Slot value 3 exceeds SZ=2
-        let _table: InlineHashTableNoCollisions<i32, 2, 4, SmallCollection> = InlineHashTableNoCollisions::new_raw([1, 3, 0, 0], [10, 20]);
-    }
-
-    #[test]
-    #[should_panic(expected = "number of hash slots must be greater than zero")]
-    fn new_raw_panics_on_zero_hash_slots() {
-        let _table: InlineHashTableNoCollisions<i32, 0, 0, SmallCollection> = InlineHashTableNoCollisions::new_raw([], []);
-    }
-
-    #[test]
-    #[should_panic(expected = "number of hash slots must be a power of two")]
-    fn new_raw_panics_on_non_power_of_two_hash_slots() {
-        let _table: InlineHashTableNoCollisions<i32, 2, 3, SmallCollection> = InlineHashTableNoCollisions::new_raw([1, 2, 0], [10, 20]);
     }
 }

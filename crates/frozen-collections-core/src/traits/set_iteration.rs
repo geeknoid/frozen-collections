@@ -1,7 +1,8 @@
-//! Implementation of set iteration.
-
 use crate::sets::decl_macros::set_iteration_trait_funcs;
 use core::hash::BuildHasher;
+
+#[cfg(feature = "std")]
+use alloc::collections::{BTreeSet, btree_set};
 
 /// Common iteration abstractions for sets.
 pub trait SetIteration<T>: IntoIterator<Item = T> {
@@ -30,9 +31,9 @@ where
 }
 
 #[cfg(feature = "std")]
-impl<T> SetIteration<T> for alloc::collections::BTreeSet<T> {
+impl<T> SetIteration<T> for BTreeSet<T> {
     type Iterator<'a>
-        = std::collections::btree_set::Iter<'a, T>
+        = btree_set::Iter<'a, T>
     where
         T: 'a;
 

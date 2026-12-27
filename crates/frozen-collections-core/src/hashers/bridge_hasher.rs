@@ -1,7 +1,5 @@
-//! Implementation of bridge hasher.
-
 use crate::DefaultBuildHasher;
-use crate::traits::Hasher;
+use crate::traits::{Hasher, impl_key_eq_using_equivalent};
 use core::hash::{BuildHasher, Hash};
 
 /// Wraps a normal [`BuildHasher`].
@@ -40,7 +38,7 @@ where
     }
 }
 
-crate::traits::impl_key_eq_using_equivalent!([BH] BridgeHasher<BH>);
+impl_key_eq_using_equivalent!([BH] BridgeHasher<BH>);
 
 #[cfg(test)]
 mod tests {

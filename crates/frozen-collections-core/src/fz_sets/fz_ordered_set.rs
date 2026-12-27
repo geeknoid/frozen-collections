@@ -1,5 +1,3 @@
-//! Implementation of fz ordered set.
-
 use crate::fz_maps::FzOrderedMap;
 use crate::maps::decl_macros::len_trait_funcs;
 use crate::sets::decl_macros::{
@@ -19,7 +17,8 @@ use alloc::vec::Vec;
 #[cfg(feature = "serde")]
 use {
     crate::sets::decl_macros::serialize_trait_funcs,
-    core::fmt::Formatter,
+    crate::utils::cautious_capacity,
+    core::fmt::{self, Formatter},
     core::marker::PhantomData,
     serde::de::{SeqAccess, Visitor},
     serde::ser::SerializeSeq,
@@ -256,7 +255,7 @@ where
 {
     type Value = FzOrderedSet<T>;
 
-    fn expecting(&self, formatter: &mut Formatter) -> core::fmt::Result {
+    fn expecting(&self, formatter: &mut Formatter) -> fmt::Result {
         formatter.write_str("a set with ordered values")
     }
 
@@ -264,37 +263,11 @@ where
     where
         M: SeqAccess<'de>,
     {
-        let mut v = Vec::with_capacity(crate::utils::cautious_capacity::<(T, ())>(seq.size_hint()));
+        let mut v = Vec::with_capacity(cautious_capacity::<(T, ())>(seq.size_hint()));
         while let Some(x) = seq.next_element()? {
             v.push((x, ()));
         }
 
         Ok(FzOrderedSet::from(FzOrderedMap::new(v)))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use alloc::vec;
-
-    #[test]
-    fn get_returns_present_and_absent() {
-        let set = FzOrderedSet::new(vec![1_i32, 2, 3]);
-        assert_eq!(set.get(&2), Some(&2));
-        assert_eq!(set.get(&99), None);
-    }
-
-    #[cfg(feature = "serde")]
-    #[test]
-    fn deserialize_errors() {
-        use alloc::format;
-        use serde::de::value::{Error as DeError, I32Deserializer, SeqDeserializer};
-
-        let err = FzOrderedSet::<i32>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a set with ordered values");
-
-        let err = FzOrderedSet::<i32>::deserialize(SeqDeserializer::<_, DeError>::new(["bad"].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
     }
 }

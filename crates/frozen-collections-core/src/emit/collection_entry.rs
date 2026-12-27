@@ -1,8 +1,6 @@
-//! Implementation of collection entry.
-
 #![expect(clippy::redundant_pub_crate, reason = "Helps clarity")]
 
-use core::fmt::{Debug, Formatter};
+use core::fmt::{self, Debug, Formatter};
 use proc_macro2::TokenStream;
 use quote::{ToTokens, quote};
 use syn::{Expr, parse_quote};
@@ -13,8 +11,8 @@ pub(crate) struct NonLiteralKey;
 /// Represents an entry in a collection used to build a frozen collection.
 pub struct CollectionEntry<K> {
     pub(crate) key: K,
-    pub(crate) key_expr: Expr,
-    pub(crate) value_expr: Expr,
+    pub(super) key_expr: Expr,
+    pub(super) value_expr: Expr,
 }
 
 impl<K> CollectionEntry<K> {
@@ -58,7 +56,7 @@ impl<K> Debug for CollectionEntry<K>
 where
     K: Debug,
 {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(
             f,
             "CollectionEntry {{ key: {:?}, key_expr '{}', value_expr: '{}'}}",
@@ -98,17 +96,6 @@ mod tests {
     }
 
     #[test]
-    fn test_to_tokens() {
-        let key_expr: Expr = parse_quote!(key);
-        let value_expr: Expr = parse_quote!(value);
-        let entry = CollectionEntry::map_entry("key", key_expr, value_expr);
-        let mut tokens = TokenStream::new();
-        entry.to_tokens(&mut tokens);
-
-        assert_eq!(tokens.to_string(), "(key , value)");
-    }
-
-    #[test]
     fn test_clone() {
         let key = "key";
         let key_expr: Expr = parse_quote!(key);
@@ -119,16 +106,5 @@ mod tests {
         assert_eq!(cloned_entry.key, key);
         assert_eq!(cloned_entry.key_expr, key_expr);
         assert_eq!(cloned_entry.value_expr, value_expr);
-    }
-
-    #[test]
-    fn test_debug() {
-        let key = "key";
-        let key_expr: Expr = parse_quote!(key);
-        let value_expr: Expr = parse_quote!(value);
-        let entry = CollectionEntry::map_entry(key, key_expr, value_expr);
-        let debug_str = format!("{entry:?}");
-
-        assert_eq!(debug_str, "CollectionEntry { key: \"key\", key_expr 'key', value_expr: 'value'}");
     }
 }

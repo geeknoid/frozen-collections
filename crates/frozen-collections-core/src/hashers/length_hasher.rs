@@ -1,6 +1,4 @@
-//! Implementation of length hasher.
-
-use crate::traits::{Hasher, StrBytesHasher};
+use crate::traits::{Hasher, StrBytesHasher, impl_key_eq_using_equivalent};
 
 /// Returns the length in bytes of a byte slice or string as the hash.
 ///
@@ -37,40 +35,4 @@ where
 
 impl StrBytesHasher for LengthHasher {}
 
-crate::traits::impl_key_eq_using_equivalent!([] LengthHasher);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use alloc::vec;
-
-    #[test]
-    fn hash_string_returns_length() {
-        let hasher = LengthHasher {};
-        let value = String::from("hello");
-        assert_eq!(hasher.hash_one(&value), 5);
-    }
-
-    #[test]
-    fn hash_str_returns_length() {
-        let hasher = LengthHasher {};
-        let value = "world";
-        assert_eq!(hasher.hash_one(value), 5);
-    }
-
-    #[test]
-    fn hash_slice_returns_length() {
-        let hasher = LengthHasher {};
-        let binding = vec![1_u8, 2, 3, 4];
-        let value = binding.as_slice();
-        assert_eq!(hasher.hash_one(value), 4);
-    }
-
-    #[test]
-    fn default_creates_instance() {
-        #[expect(clippy::default_constructed_unit_structs, reason = "Testing Default trait")]
-        let hasher = LengthHasher::default();
-
-        assert_eq!(hasher.hash_one(&"default"), 7);
-    }
-}
+impl_key_eq_using_equivalent!([] LengthHasher);

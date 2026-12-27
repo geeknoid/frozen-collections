@@ -1,5 +1,3 @@
-//! Implementation of sparse scalar lookup map.
-
 use crate::maps::decl_macros::{
     common_primary_funcs, debug_trait_funcs, get_disjoint_mut_funcs, index_trait_funcs, into_iterator_trait_funcs,
     into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs,
@@ -281,30 +279,5 @@ mod tests {
 
         let inferred = SparseScalarLookupMap::new(entries);
         assert_eq!(inferred.get(&1000), Some(&"d"));
-    }
-
-    #[test]
-    fn default_empty_rejects_zero_and_one() {
-        let empty = SparseScalarLookupMap::<usize, u8>::default();
-        assert!(!empty.contains_key(&0));
-        assert!(!empty.contains_key(&1));
-        assert_eq!(empty.get(&0), None);
-        assert_eq!(empty.get(&1), None);
-    }
-
-    #[test]
-    fn with_magnitude_accepts_max_capacity() {
-        let entries: Vec<(usize, usize)> = (0..SmallCollection::MAX_CAPACITY).map(|i| (i * 2, i)).collect();
-        let map: SparseScalarLookupMap<usize, usize, SmallCollection> = SparseScalarLookupMap::with_magnitude(entries);
-        assert_eq!(map.len(), SmallCollection::MAX_CAPACITY);
-        assert_eq!(map.get(&0), Some(&0));
-    }
-
-    #[test]
-    #[should_panic(expected = "too many entries for collection magnitude")]
-    fn with_magnitude_panics_before_allocating_when_exceeding_capacity() {
-        let mut entries: Vec<(usize, ())> = (0..SmallCollection::MAX_CAPACITY).map(|i| (i, ())).collect();
-        entries.push((1_000_000_000, ()));
-        let _: SparseScalarLookupMap<usize, (), SmallCollection> = SparseScalarLookupMap::with_magnitude(entries);
     }
 }

@@ -1,7 +1,5 @@
-//! Implementation of inline left range hasher.
-
-use crate::hashers::StableState;
-use crate::traits::{Hasher, StrBytesHasher};
+use crate::hashers::{StableState, hash_byte_slice};
+use crate::traits::{Hasher, StrBytesHasher, impl_key_eq_using_equivalent};
 use crate::utils::cold;
 use core::hash::BuildHasher;
 
@@ -33,7 +31,7 @@ where
             return 0;
         }
 
-        crate::hashers::hash_byte_slice(&self.bh, &value[RANGE_START..RANGE_END])
+        hash_byte_slice(&self.bh, &value[RANGE_START..RANGE_END])
     }
 }
 
@@ -63,7 +61,7 @@ impl<const RANGE_START: usize, const RANGE_END: usize, BH> StrBytesHasher for In
 {
 }
 
-crate::traits::impl_key_eq_using_equivalent!([const RANGE_START: usize, const RANGE_END: usize, BH] InlineLeftRangeHasher<RANGE_START, RANGE_END, BH>);
+impl_key_eq_using_equivalent!([const RANGE_START: usize, const RANGE_END: usize, BH] InlineLeftRangeHasher<RANGE_START, RANGE_END, BH>);
 
 #[cfg(test)]
 mod tests {
@@ -75,12 +73,9 @@ mod tests {
         let hasher = InlineLeftRangeHasher::<0, 3>::new(StableState::default());
         assert_eq!(
             hasher.hash_one(vec![1u8, 2, 3, 4].as_slice()),
-            crate::hashers::hash_byte_slice(&hasher.bh, &[1, 2, 3])
+            hash_byte_slice(&hasher.bh, &[1, 2, 3])
         );
-        assert_eq!(
-            hasher.hash_one(vec![1u8, 2, 3].as_slice()),
-            crate::hashers::hash_byte_slice(&hasher.bh, &[1, 2, 3])
-        );
+        assert_eq!(hasher.hash_one(vec![1u8, 2, 3].as_slice()), hash_byte_slice(&hasher.bh, &[1, 2, 3]));
         assert_eq!(hasher.hash_one(vec![1u8, 2].as_slice()), 0);
     }
 

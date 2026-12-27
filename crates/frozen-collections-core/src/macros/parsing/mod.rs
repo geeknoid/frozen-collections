@@ -1,5 +1,3 @@
-//! Implementation of mod.
-
 pub(super) mod entry;
 pub(super) mod long_form_map;
 pub(super) mod long_form_set;

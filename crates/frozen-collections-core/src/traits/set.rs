@@ -1,10 +1,9 @@
-//! Implementation of set.
-
 use crate::traits::{SetExtras, SetIteration, SetQuery};
 use core::hash::{BuildHasher, Hash};
+use hashbrown::Equivalent;
 
 #[cfg(feature = "std")]
-use core::borrow::Borrow;
+use {alloc::collections::BTreeSet, core::borrow::Borrow};
 
 /// Common abstractions for sets.
 pub trait Set<T, Q: ?Sized = T>: SetQuery<Q> + SetIteration<T> + SetExtras<T, Q> {}
@@ -19,7 +18,7 @@ where
 }
 
 #[cfg(feature = "std")]
-impl<T, Q> Set<T, Q> for alloc::collections::BTreeSet<T>
+impl<T, Q> Set<T, Q> for BTreeSet<T>
 where
     T: Ord + Borrow<Q>,
     Q: Ord,
@@ -29,7 +28,7 @@ where
 impl<T, Q, BH> Set<T, Q> for hashbrown::hash_set::HashSet<T, BH>
 where
     T: Hash + Eq,
-    Q: ?Sized + Hash + hashbrown::Equivalent<T>,
+    Q: ?Sized + Hash + Equivalent<T>,
     BH: BuildHasher,
 {
 }

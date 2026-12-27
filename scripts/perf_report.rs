@@ -491,7 +491,7 @@ fn render(artifact: &Artifact) -> Result<String, String> {
     .unwrap();
     writeln!(
         out,
-        "Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the percentage of what the canonical standard collection in the first column needs. For example, 25% means a quarter of the instructions. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across builds (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.\n"
+        "Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the percentage of what the canonical standard collection in the first column needs. For example, 25% means a quarter of the instructions. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across runs (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.\n"
     )
     .unwrap();
     writeln!(

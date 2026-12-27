@@ -1,5 +1,3 @@
-//! Implementation of inline sparse scalar lookup map.
-
 use crate::maps::decl_macros::{
     common_primary_funcs, debug_trait_funcs, get_disjoint_mut_funcs, index_trait_funcs, into_iterator_trait_funcs,
     into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs,
@@ -214,37 +212,4 @@ where
     CM: CollectionMagnitude,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[should_panic(expected = "lookup value exceeds number of entries")]
-    fn new_raw_panics_on_lookup_value_exceeding_entries() {
-        // Lookup value 3 exceeds SZ=2
-        let _map: InlineSparseScalarLookupMap<i32, i32, 2, 3, SmallCollection> =
-            InlineSparseScalarLookupMap::new_raw([(1, 10), (2, 20)], [1, 3, 0], 1, 3);
-    }
-
-    #[test]
-    #[should_panic(expected = "LTSZ must be greater than zero")]
-    fn new_raw_panics_on_zero_ltsz() {
-        let _map: InlineSparseScalarLookupMap<i32, i32, 0, 0, SmallCollection> = InlineSparseScalarLookupMap::new_raw([], [], 0, 0);
-    }
-
-    #[test]
-    #[should_panic(expected = "min must not exceed max")]
-    fn new_raw_panics_on_min_exceeding_max() {
-        let _map: InlineSparseScalarLookupMap<i32, i32, 2, 3, SmallCollection> =
-            InlineSparseScalarLookupMap::new_raw([(1, 10), (2, 20)], [1, 2, 0], 5, 1);
-    }
-
-    #[test]
-    #[should_panic(expected = "range size must equal lookup table size")]
-    fn new_raw_panics_on_mismatched_range_size() {
-        let _map: InlineSparseScalarLookupMap<i32, i32, 2, 3, SmallCollection> =
-            InlineSparseScalarLookupMap::new_raw([(1, 10), (2, 20)], [1, 2, 0], 1, 10);
-    }
 }

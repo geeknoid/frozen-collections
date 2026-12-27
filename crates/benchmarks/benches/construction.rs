@@ -2,9 +2,12 @@
 #![allow(unused_qualifications, reason = "metabench macro expansion")]
 
 use core::hint::black_box;
-use criterion::{BenchmarkId, Criterion};
+use criterion::{BatchSize, BenchmarkId, Criterion};
 use foldhash::fast::FixedState;
-use frozen_collections::{FzHashMap, FzOrderedMap, FzScalarMap, FzStringMap};
+use frozen_collections::{FzHashMap, FzOrderedMap, FzScalarMap, FzStringMap, FzStringSet};
+use std::sync::LazyLock;
+
+include!("common/string_keys.rs");
 
 const HASH_SEED: u64 = 0x1234_5678;
 
@@ -138,7 +141,75 @@ fn construct_fz_scalar_map(entries: Vec<(i32, u64)>) -> FzScalarMap<i32, u64> {
     black_box(FzScalarMap::new(black_box(entries)))
 }
 
+const GROUP_CONSTRUCT_TEXT: &str = "construct_from_text";
+
+fn shuffled(size: usize) -> Vec<(String, u64)> {
+    make_keys(Shape::VariedLengths, size, 1).into_iter().zip(0..).collect()
+}
+
+fn sorted(size: usize) -> Vec<(String, u64)> {
+    let mut entries = shuffled(size);
+    entries.sort_unstable();
+    entries
+}
+
+/// Keys which are borrowed from strings that are never freed, so that only the construction of the map gets measured.
+fn borrowed(size: usize) -> Vec<(&'static str, u64)> {
+    static KEYS: LazyLock<Vec<String>> = LazyLock::new(|| shuffled_keys(100_000));
+    KEYS[..size].iter().map(String::as_str).zip(0..).collect()
+}
+
+fn shuffled_keys(size: usize) -> Vec<String> {
+    make_keys(Shape::VariedLengths, size, 1)
+}
+
+const fn hasher() -> FixedState {
+    FixedState::with_seed(HASH_SEED)
+}
+
+#[metabench::benchmark(TEXT_STRING_MAP, GROUP_CONSTRUCT_TEXT, "FzStringMap (shuffled)")]
+#[bench::n1000(args = (1_000), setup = shuffled)]
+#[bench::n10000(args = (10_000), setup = shuffled)]
+#[bench::n100000(args = (100_000), setup = shuffled)]
+fn text_string_map(entries: Vec<(String, u64)>) -> FzStringMap<Box<str>, u64, FixedState> {
+    FzStringMap::with_hasher(black_box(entries), hasher())
+}
+
+#[metabench::benchmark(TEXT_STRING_MAP_SORTED, GROUP_CONSTRUCT_TEXT, "FzStringMap (sorted)")]
+#[bench::n1000(args = (1_000), setup = sorted)]
+#[bench::n10000(args = (10_000), setup = sorted)]
+#[bench::n100000(args = (100_000), setup = sorted)]
+fn text_string_map_sorted(entries: Vec<(String, u64)>) -> FzStringMap<Box<str>, u64, FixedState> {
+    FzStringMap::with_hasher(black_box(entries), hasher())
+}
+
+#[metabench::benchmark(TEXT_STRING_MAP_BORROWED, GROUP_CONSTRUCT_TEXT, "FzStringMap (borrowed)")]
+#[bench::n1000(args = (1_000), setup = borrowed)]
+#[bench::n10000(args = (10_000), setup = borrowed)]
+#[bench::n100000(args = (100_000), setup = borrowed)]
+fn text_string_map_borrowed(entries: Vec<(&'static str, u64)>) -> FzStringMap<&'static str, u64, FixedState> {
+    FzStringMap::with_hasher_for_str(black_box(entries), hasher())
+}
+
+#[metabench::benchmark(TEXT_STRING_SET, GROUP_CONSTRUCT_TEXT, "FzStringSet (shuffled)")]
+#[bench::n1000(args = (1_000), setup = shuffled_keys)]
+#[bench::n10000(args = (10_000), setup = shuffled_keys)]
+#[bench::n100000(args = (100_000), setup = shuffled_keys)]
+fn text_string_set(entries: Vec<String>) -> FzStringSet<Box<str>, FixedState> {
+    FzStringSet::with_hasher(black_box(entries), hasher())
+}
+
+#[metabench::benchmark(TEXT_HASH_MAP, GROUP_CONSTRUCT_TEXT, "FzHashMap (shuffled)")]
+#[bench::n1000(args = (1_000), setup = shuffled)]
+#[bench::n10000(args = (10_000), setup = shuffled)]
+#[bench::n100000(args = (100_000), setup = shuffled)]
+fn text_hash_map(entries: Vec<(String, u64)>) -> FzHashMap<String, u64, FixedState> {
+    FzHashMap::with_hasher(black_box(entries), hasher())
+}
+
 fn criterion_benchmarks(c: &mut Criterion) {
+    text_benchmarks(c);
+
     let mut group = c.benchmark_group("construction");
     for size in [16, 256, 1_000, 10_000] {
         let base_int = int_entries(size, false);
@@ -170,6 +241,30 @@ fn criterion_benchmarks(c: &mut Criterion) {
     group.finish();
 }
 
+fn text_benchmarks(c: &mut Criterion) {
+    let mut group = c.benchmark_group(GROUP_CONSTRUCT_TEXT);
+    let _ = group.sample_size(20);
+    for size in [1_000, 10_000, 100_000] {
+        let case = format!("n{size}");
+        let _ = group.bench_function(BenchmarkId::new(TEXT_STRING_MAP.benchmark_name(), &case), |b| {
+            b.iter_batched(|| shuffled(size), text_string_map, BatchSize::LargeInput);
+        });
+        let _ = group.bench_function(BenchmarkId::new(TEXT_STRING_MAP_SORTED.benchmark_name(), &case), |b| {
+            b.iter_batched(|| sorted(size), text_string_map_sorted, BatchSize::LargeInput);
+        });
+        let _ = group.bench_function(BenchmarkId::new(TEXT_STRING_MAP_BORROWED.benchmark_name(), &case), |b| {
+            b.iter_batched(|| borrowed(size), text_string_map_borrowed, BatchSize::LargeInput);
+        });
+        let _ = group.bench_function(BenchmarkId::new(TEXT_STRING_SET.benchmark_name(), &case), |b| {
+            b.iter_batched(|| shuffled_keys(size), text_string_set, BatchSize::LargeInput);
+        });
+        let _ = group.bench_function(BenchmarkId::new(TEXT_HASH_MAP.benchmark_name(), &case), |b| {
+            b.iter_batched(|| shuffled(size), text_hash_map, BatchSize::LargeInput);
+        });
+    }
+    group.finish();
+}
+
 metabench::main!(
     criterion = criterion_benchmarks,
     benchmarks = [
@@ -177,5 +272,10 @@ metabench::main!(
         CONSTRUCT_FZ_STRING_MAP,
         CONSTRUCT_FZ_ORDERED_MAP,
         CONSTRUCT_FZ_SCALAR_MAP,
+        TEXT_STRING_MAP,
+        TEXT_STRING_MAP_SORTED,
+        TEXT_STRING_MAP_BORROWED,
+        TEXT_STRING_SET,
+        TEXT_HASH_MAP,
     ],
 );

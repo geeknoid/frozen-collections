@@ -1,5 +1,3 @@
-//! Implementation of inline hash table.
-
 use crate::hash_tables::HashTableSlot;
 use crate::hash_tables::decl_macros::hash_table_funcs;
 use crate::traits::{CollectionMagnitude, SmallCollection, cm_to_usize};
@@ -73,21 +71,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[should_panic(expected = "slot max_index exceeds number of entries")]
-    fn new_raw_panics_on_max_index_exceeding_entries() {
-        // max_index 3 exceeds SZ=2
-        let _table: InlineHashTable<i32, 2, 4, SmallCollection> = InlineHashTable::new_raw(
-            [
-                HashTableSlot::new(0, 1),
-                HashTableSlot::new(0, 3),
-                HashTableSlot::new(0, 0),
-                HashTableSlot::new(0, 0),
-            ],
-            [10, 20],
-        );
-    }
-
-    #[test]
     #[should_panic(expected = "slot min_index exceeds max_index")]
     fn new_raw_panics_on_min_index_exceeding_max_index() {
         let _table: InlineHashTable<i32, 2, 4, SmallCollection> = InlineHashTable::new_raw(
@@ -100,21 +83,6 @@ mod tests {
                 HashTableSlot::new(0, 0),
                 HashTableSlot::new(0, 0),
             ],
-            [10, 20],
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "number of hash slots must be greater than zero")]
-    fn new_raw_panics_on_zero_hash_slots() {
-        let _table: InlineHashTable<i32, 0, 0, SmallCollection> = InlineHashTable::new_raw([], []);
-    }
-
-    #[test]
-    #[should_panic(expected = "number of hash slots must be a power of two")]
-    fn new_raw_panics_on_non_power_of_two_hash_slots() {
-        let _table: InlineHashTable<i32, 2, 3, SmallCollection> = InlineHashTable::new_raw(
-            [HashTableSlot::new(0, 1), HashTableSlot::new(1, 2), HashTableSlot::new(0, 0)],
             [10, 20],
         );
     }

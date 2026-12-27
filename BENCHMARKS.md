@@ -19,7 +19,7 @@ Generated directly from the `metabench` suite by `scripts/perf_report.rs`. Do no
 
 These benchmarks compare the lookup cost of `frozen-collections` against the canonical Rust standard library collections (`std::collections::HashSet` with its default SipHash hasher, `HashSet` with `foldhash`, and `std::collections::BTreeSet`).
 
-Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the percentage of what the canonical standard collection in the first column needs. For example, 25% means a quarter of the instructions. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across builds (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.
+Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the percentage of what the canonical standard collection in the first column needs. For example, 25% means a quarter of the instructions. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across runs (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.
 
 Every case probes `N` present keys and `N` absent keys (50% hit rate). Collection construction and probe setup run outside the measured region.
 

@@ -1,5 +1,3 @@
-//! Implementation of long form set.
-
 use crate::macros::parsing::payload::{Payload, parse_set_payload};
 use proc_macro2::Ident;
 use syn::parse::{Parse, ParseStream};
@@ -43,7 +41,7 @@ impl Parse for LongFormSet {
     }
 }
 
-pub(crate) struct SetEntry {
+pub(super) struct SetEntry {
     pub(crate) value: Expr,
 }
 

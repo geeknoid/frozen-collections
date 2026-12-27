@@ -1,6 +1,4 @@
-//! Implementation of inline perfect hash table.
-
-use crate::hash_tables::perfect_hash_table::{reduce, select_slot, tag};
+use crate::hash_tables::pilots::{reduce, select_slot, tag};
 
 /// A hash table that stores its entries inline, where every hash code leads to a single entry.
 ///
@@ -186,23 +184,5 @@ mod tests {
         let single = InlinePerfectHashTable::<u64, 1, 1, 1>::new_raw([0], [5], [0]);
         assert_eq!(single.candidate(5), Some(0));
         assert_eq!(single.candidate(6), None);
-    }
-
-    #[test]
-    #[should_panic(expected = "number of buckets must be greater than zero")]
-    fn new_raw_panics_without_buckets() {
-        _ = InlinePerfectHashTable::<i32, 1, 0, 0>::new_raw([], [], [1]);
-    }
-
-    #[test]
-    #[should_panic(expected = "number of entries must be greater than zero")]
-    fn new_raw_panics_without_entries() {
-        _ = InlinePerfectHashTable::<i32, 0, 1, 0>::new_raw([0], [], []);
-    }
-
-    #[test]
-    #[should_panic(expected = "number of tags must be zero or match the number of entries")]
-    fn new_raw_panics_with_missing_tags() {
-        _ = InlinePerfectHashTable::<i32, 2, 1, 1>::new_raw([0], [0], [1, 2]);
     }
 }

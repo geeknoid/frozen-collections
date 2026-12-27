@@ -1,5 +1,7 @@
 //! Simple bit vectors.
 
+use alloc::vec;
+
 #[cfg(not(feature = "std"))]
 use alloc::boxed::Box;
 
@@ -11,7 +13,7 @@ pub(crate) struct BitVec {
 impl BitVec {
     pub(crate) fn with_capacity(capacity: usize) -> Self {
         Self {
-            bits: alloc::vec![0u64; capacity.div_ceil(64)].into_boxed_slice(),
+            bits: vec![0u64; capacity.div_ceil(64)].into_boxed_slice(),
             len: capacity,
         }
     }
@@ -44,7 +46,6 @@ mod tests {
         let mut bitvec = BitVec::with_capacity(LEN);
         assert_eq!(bitvec.bits.len(), 2);
 
-        // verify all bits are false immediately after construction
         for i in 0..LEN {
             assert!(!bitvec.get(i));
         }

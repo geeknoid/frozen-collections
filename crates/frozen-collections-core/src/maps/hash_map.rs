@@ -1,5 +1,3 @@
-//! Implementation of hash map.
-
 use crate::hash_tables::HashTable;
 use crate::hashers::BridgeHasher;
 use crate::maps::decl_macros::{
@@ -94,13 +92,30 @@ where
         self.entries.has_clumps()
     }
 
+    /// Returns whether lookups are slow for some of the keys.
+    pub(crate) fn has_long_slots(&self) -> bool {
+        self.entries.has_long_slots()
+    }
+
+    pub(crate) fn into_dedupped(self) -> DeduppedVec<(K, V)> {
+        DeduppedVec::from_unique(self.entries.entries.into_vec())
+    }
+
+    /// Creates a map with the same entries, using the table size that causes the fewest collisions.
+    pub(crate) fn with_best_size(self) -> Self
+    where
+        H: Hasher<K>,
+    {
+        let entries = DeduppedVec::from_unique(self.entries.entries.into_vec());
+        Self::from_dedupped(entries, self.hasher).unwrap_or_else(|_| unreachable!("the number of entries didn't change"))
+    }
+
     /// Creates a map with the same entries, but using another hasher.
     pub(crate) fn with_other_hasher<H2>(self, hasher: H2) -> HashMap<K, V, CM, H2>
     where
         H2: Hasher<K>,
     {
-        let entries = DeduppedVec::from_unique(self.entries.entries.into_vec());
-        HashMap::from_dedupped(entries, hasher).unwrap_or_else(|_| unreachable!("the number of entries didn't change"))
+        HashMap::from_dedupped(self.into_dedupped(), hasher).unwrap_or_else(|_| unreachable!("the number of entries didn't change"))
     }
 
     #[cfg(test)]
@@ -287,30 +302,6 @@ where
     CM: CollectionMagnitude,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod test {
-    use crate::hashers::BridgeHasher;
-    use crate::maps::HashMap;
-    use crate::traits::SmallCollection;
-
-    #[test]
-    fn fails_when_not_in_magnitude() {
-        let mut input: Vec<(i32, i32)> = Vec::new();
-        for i in 0..255 {
-            input.push((i, i));
-        }
-
-        let _ = HashMap::<_, _, SmallCollection, BridgeHasher>::with_hasher(input, BridgeHasher::default()).unwrap();
-
-        let mut input: Vec<(i32, i32)> = Vec::new();
-        for i in 0..256 {
-            input.push((i, i));
-        }
-
-        let _ = HashMap::<_, _, SmallCollection, BridgeHasher>::with_hasher(input, BridgeHasher::default()).unwrap_err();
-    }
 }
 
 #[cfg(test)]

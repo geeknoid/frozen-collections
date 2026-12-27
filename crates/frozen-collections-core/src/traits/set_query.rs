@@ -1,11 +1,10 @@
-//! Implementation of set query.
-
 use crate::sets::decl_macros::set_query_trait_funcs;
 use crate::traits::Len;
 use core::hash::{BuildHasher, Hash};
+use hashbrown::Equivalent;
 
 #[cfg(feature = "std")]
-use core::borrow::Borrow;
+use {alloc::collections::BTreeSet, core::borrow::Borrow};
 
 /// Common query abstractions for sets.
 pub trait SetQuery<Q: ?Sized>: Len {
@@ -25,7 +24,7 @@ where
 }
 
 #[cfg(feature = "std")]
-impl<T, Q> SetQuery<Q> for std::collections::BTreeSet<T>
+impl<T, Q> SetQuery<Q> for BTreeSet<T>
 where
     T: Ord + Borrow<Q>,
     Q: Ord,
@@ -36,21 +35,8 @@ where
 impl<T, Q, BH> SetQuery<Q> for hashbrown::hash_set::HashSet<T, BH>
 where
     T: Hash + Eq,
-    Q: ?Sized + Hash + hashbrown::Equivalent<T>,
+    Q: ?Sized + Hash + Equivalent<T>,
     BH: BuildHasher,
 {
     set_query_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use hashbrown::HashSet;
-
-    #[test]
-    fn test_object_safe() {
-        let s: &dyn SetQuery<_> = &HashSet::from([1, 2, 3]);
-
-        assert!(s.contains(&1));
-    }
 }

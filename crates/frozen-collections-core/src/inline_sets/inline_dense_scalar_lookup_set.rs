@@ -1,5 +1,3 @@
-//! Implementation of inline dense scalar lookup set.
-
 use core::fmt::Debug;
 use core::hash::Hash;
 use core::ops::{BitAnd, BitOr, BitXor, Sub};

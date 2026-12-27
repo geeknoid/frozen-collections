@@ -1,5 +1,3 @@
-//! Implementation of hasher.
-
 /// Hashes values of a specific type.
 ///
 /// This provides a hashing mechanism which is orthogonal to the normal

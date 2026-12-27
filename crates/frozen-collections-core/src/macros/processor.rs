@@ -1,6 +1,5 @@
-//! Implementation of processor.
-
 use crate::emit::{CollectionEmitter, CollectionEntry, NonLiteralKey};
+use crate::macros::key_assessment::{EffectiveKeyKind, MacroKind, ScalarType, assess_keys};
 use crate::macros::parsing::entry::Entry;
 use crate::macros::parsing::payload::Payload;
 use crate::traits::Scalar;
@@ -9,51 +8,12 @@ use core::fmt::Display;
 use core::str::FromStr;
 use proc_macro2::{Span, TokenStream};
 use quote::ToTokens;
-use syn::{Expr, ExprLit, Lit, LitInt, LitStr, parse_str, parse2};
+use syn::{Expr, LitInt, LitStr, Type, UnOp, parse_str, parse2};
 
 #[cfg(not(feature = "std"))]
 use alloc::string::{String, ToString};
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-pub(super) enum MacroKind {
-    Scalar,
-    String,
-    Hashed,
-    Ordered,
-}
-
-#[derive(Eq, PartialEq)]
-enum ScalarType {
-    I8,
-    I16,
-    I32,
-    I64,
-    ISize,
-    U8,
-    U16,
-    U32,
-    U64,
-    USize,
-    Undecided,
-}
-
-#[derive(Eq, PartialEq)]
-enum DiscoveredKeyKind {
-    LiteralScalar(ScalarType),
-    LiteralString,
-    Expression,
-}
-
-enum EffectiveKeyKind {
-    AllLiteralScalars(ScalarType),
-    LiteralAndExpressionScalars,
-    AllLiteralStrings,
-    LiteralAndExpressionStrings,
-    Hashed,
-    Ordered,
-}
 
 pub(super) fn process(payload: Payload, emitter: CollectionEmitter, macro_kind: MacroKind) -> syn::Result<TokenStream> {
     let entries = payload.entries;
@@ -102,8 +62,8 @@ pub(super) fn process(payload: Payload, emitter: CollectionEmitter, macro_kind: 
     }
 }
 
-fn declared_scalar_type(ty: &syn::Type) -> Option<ScalarType> {
-    let syn::Type::Path(path) = ty else {
+fn declared_scalar_type(ty: &Type) -> Option<ScalarType> {
+    let Type::Path(path) = ty else {
         return None;
     };
     let ident = if let Some(ident) = path.path.get_ident() {
@@ -141,123 +101,6 @@ fn declared_scalar_type(ty: &syn::Type) -> Option<ScalarType> {
     } else {
         None
     }
-}
-
-fn assess_keys(entries: &[Entry], macro_kind: MacroKind) -> syn::Result<EffectiveKeyKind> {
-    let mut num_strings = 0;
-    let mut num_scalars = 0;
-    let mut scalar_type: ScalarType = ScalarType::Undecided;
-
-    for entry in entries {
-        let discovered_key_kind = match &entry.key {
-            Expr::Lit(expr) => eval_literal_expr(expr)?,
-            Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Neg(_)) => match &*unary.expr {
-                Expr::Lit(expr) => eval_negated_literal_expr(expr)?,
-                _ => DiscoveredKeyKind::Expression,
-            },
-            Expr::Group(group) => match &*group.expr {
-                Expr::Lit(expr) => eval_literal_expr(expr)?,
-                Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Neg(_)) => match &*unary.expr {
-                    Expr::Lit(expr) => eval_negated_literal_expr(expr)?,
-                    _ => DiscoveredKeyKind::Expression,
-                },
-                _ => DiscoveredKeyKind::Expression,
-            },
-            _ => DiscoveredKeyKind::Expression,
-        };
-
-        if macro_kind == MacroKind::Scalar && discovered_key_kind == DiscoveredKeyKind::LiteralString {
-            return Err(syn::Error::new(Span::call_site(), "scalar macro cannot contain string keys"));
-        } else if macro_kind == MacroKind::String
-            && discovered_key_kind != DiscoveredKeyKind::LiteralString
-            && discovered_key_kind != DiscoveredKeyKind::Expression
-        {
-            return Err(syn::Error::new(Span::call_site(), "string macro cannot contain scalar keys"));
-        }
-
-        match discovered_key_kind {
-            DiscoveredKeyKind::LiteralScalar(ScalarType::Undecided) => num_scalars += 1,
-            DiscoveredKeyKind::LiteralScalar(discovered_scalar_type) => {
-                num_scalars += 1;
-                if scalar_type == ScalarType::Undecided {
-                    scalar_type = discovered_scalar_type;
-                } else if discovered_scalar_type != scalar_type {
-                    return Err(syn::Error::new(Span::call_site(), "incompatible scalar literal type"));
-                }
-            }
-
-            DiscoveredKeyKind::LiteralString => num_strings += 1,
-            DiscoveredKeyKind::Expression => {}
-        }
-    }
-
-    Ok(if num_scalars == entries.len() {
-        EffectiveKeyKind::AllLiteralScalars(scalar_type)
-    } else if num_scalars > 0 && num_strings == 0 {
-        EffectiveKeyKind::LiteralAndExpressionScalars
-    } else if num_strings == entries.len() {
-        EffectiveKeyKind::AllLiteralStrings
-    } else if num_strings > 0 {
-        EffectiveKeyKind::LiteralAndExpressionStrings
-    } else {
-        match macro_kind {
-            MacroKind::Scalar => EffectiveKeyKind::LiteralAndExpressionScalars,
-            MacroKind::String => EffectiveKeyKind::LiteralAndExpressionStrings,
-            MacroKind::Hashed => EffectiveKeyKind::Hashed,
-            MacroKind::Ordered => EffectiveKeyKind::Ordered,
-        }
-    })
-}
-
-fn eval_literal_expr(expr: &ExprLit) -> syn::Result<DiscoveredKeyKind> {
-    let kind = match &expr.lit {
-        Lit::Str(_) => DiscoveredKeyKind::LiteralString,
-        Lit::Int(expr) => match expr.suffix() {
-            "i8" => DiscoveredKeyKind::LiteralScalar(ScalarType::I8),
-            "i16" => DiscoveredKeyKind::LiteralScalar(ScalarType::I16),
-            "i32" => DiscoveredKeyKind::LiteralScalar(ScalarType::I32),
-            "i64" => DiscoveredKeyKind::LiteralScalar(ScalarType::I64),
-            "isize" => DiscoveredKeyKind::LiteralScalar(ScalarType::ISize),
-            "u8" => DiscoveredKeyKind::LiteralScalar(ScalarType::U8),
-            "u16" => DiscoveredKeyKind::LiteralScalar(ScalarType::U16),
-            "u32" => DiscoveredKeyKind::LiteralScalar(ScalarType::U32),
-            "u64" => DiscoveredKeyKind::LiteralScalar(ScalarType::U64),
-            "usize" => DiscoveredKeyKind::LiteralScalar(ScalarType::USize),
-            "" => DiscoveredKeyKind::LiteralScalar(ScalarType::Undecided),
-            _ => {
-                return Err(syn::Error::new_spanned(
-                    expr,
-                    format!("unknown suffix {} for scalar value", expr.suffix()),
-                ));
-            }
-        },
-        _ => {
-            return Err(syn::Error::new_spanned(expr, "invalid literal, expecting a scalar or string value"));
-        }
-    };
-
-    Ok(kind)
-}
-
-fn eval_negated_literal_expr(expr: &ExprLit) -> syn::Result<DiscoveredKeyKind> {
-    let Lit::Int(lit) = &expr.lit else {
-        return Ok(DiscoveredKeyKind::Expression);
-    };
-    let kind = match lit.suffix() {
-        "i8" => DiscoveredKeyKind::LiteralScalar(ScalarType::I8),
-        "i16" => DiscoveredKeyKind::LiteralScalar(ScalarType::I16),
-        "i32" => DiscoveredKeyKind::LiteralScalar(ScalarType::I32),
-        "i64" => DiscoveredKeyKind::LiteralScalar(ScalarType::I64),
-        "isize" => DiscoveredKeyKind::LiteralScalar(ScalarType::ISize),
-        "" => DiscoveredKeyKind::LiteralScalar(ScalarType::Undecided),
-        _ => {
-            return Err(syn::Error::new_spanned(
-                lit,
-                format!("cannot negate scalar literal with suffix {}", lit.suffix()),
-            ));
-        }
-    };
-    Ok(kind)
 }
 
 fn parse_literal_scalar_entries<K>(entries: Vec<Entry>, suffix: &str) -> syn::Result<Vec<CollectionEntry<K>>>
@@ -327,7 +170,7 @@ fn extract_scalar_lit(expr: &Expr) -> syn::Result<(bool, LitInt)> {
         other => other,
     };
     match inner {
-        Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Neg(_)) => {
+        Expr::Unary(unary) if matches!(unary.op, UnOp::Neg(_)) => {
             let lit = parse2::<LitInt>(unary.expr.to_token_stream())?;
             Ok((true, lit))
         }
@@ -378,6 +221,7 @@ fn handle_expr_keys(
 mod tests {
     use super::*;
     use alloc::vec;
+    use syn::token::Group;
     use syn::{ExprGroup, parse_quote};
 
     #[cfg(not(feature = "std"))]
@@ -387,7 +231,7 @@ mod tests {
     fn extract_scalar_lit_unwraps_expr_group() {
         let grouped = Expr::Group(ExprGroup {
             attrs: Vec::new(),
-            group_token: syn::token::Group::default(),
+            group_token: Group::default(),
             expr: Box::new(parse_quote!(-7_i32)),
         });
         let (negated, lit) = extract_scalar_lit(&grouped).unwrap();
@@ -452,136 +296,6 @@ mod tests {
             assert!(tokens.contains(expected), "expected {expected} in {tokens}");
             assert!(!tokens.contains("xyzzy"), "unexpected suffix in {tokens}");
         }
-    }
-
-    #[test]
-    fn assess_keys_handles_unary_and_grouped_and_mixed_entries() {
-        let wrap = |expr: Expr| {
-            Expr::Group(ExprGroup {
-                attrs: Vec::new(),
-                group_token: syn::token::Group::default(),
-                expr: Box::new(expr),
-            })
-        };
-
-        // Non-negation unary is an expression, not a negated scalar literal
-        let res = assess_keys(
-            &[Entry {
-                key: parse_quote!(!1_i32),
-                value: None,
-            }],
-            MacroKind::Hashed,
-        )
-        .unwrap();
-        assert!(matches!(res, EffectiveKeyKind::Hashed));
-
-        // Grouped literal scalar
-        let res = assess_keys(
-            &[Entry {
-                key: wrap(parse_quote!(1_i32)),
-                value: None,
-            }],
-            MacroKind::Hashed,
-        )
-        .unwrap();
-        assert!(matches!(res, EffectiveKeyKind::AllLiteralScalars(ScalarType::I32)));
-
-        // Grouped invalid literal propagates error
-        assert!(
-            assess_keys(
-                &[Entry {
-                    key: wrap(parse_quote!(1.5_f64)),
-                    value: None,
-                }],
-                MacroKind::Hashed,
-            )
-            .is_err()
-        );
-
-        // Grouped negated literal scalar
-        let res = assess_keys(
-            &[Entry {
-                key: wrap(parse_quote!(-1_i32)),
-                value: None,
-            }],
-            MacroKind::Hashed,
-        )
-        .unwrap();
-        assert!(matches!(res, EffectiveKeyKind::AllLiteralScalars(ScalarType::I32)));
-
-        // Grouped non-negation unary is an expression
-        let res = assess_keys(
-            &[Entry {
-                key: wrap(parse_quote!(!1_i32)),
-                value: None,
-            }],
-            MacroKind::Hashed,
-        )
-        .unwrap();
-        assert!(matches!(res, EffectiveKeyKind::Hashed));
-
-        // Grouped negated unsigned literal propagates error
-        assert!(
-            assess_keys(
-                &[Entry {
-                    key: wrap(parse_quote!(-1_u32)),
-                    value: None,
-                }],
-                MacroKind::Hashed,
-            )
-            .is_err()
-        );
-
-        // Mixed scalar and string literals -> LiteralAndExpressionStrings
-        let res = assess_keys(
-            &[
-                Entry {
-                    key: parse_quote!(1_i32),
-                    value: None,
-                },
-                Entry {
-                    key: parse_quote!("a"),
-                    value: None,
-                },
-            ],
-            MacroKind::Hashed,
-        )
-        .unwrap();
-        assert!(matches!(res, EffectiveKeyKind::LiteralAndExpressionStrings));
-
-        // Single scalar + expression -> LiteralAndExpressionScalars
-        let res = assess_keys(
-            &[
-                Entry {
-                    key: parse_quote!(1_i32),
-                    value: None,
-                },
-                Entry {
-                    key: parse_quote!(x),
-                    value: None,
-                },
-            ],
-            MacroKind::Hashed,
-        )
-        .unwrap();
-        assert!(matches!(res, EffectiveKeyKind::LiteralAndExpressionScalars));
-
-        // Single string + expression -> LiteralAndExpressionStrings
-        let res = assess_keys(
-            &[
-                Entry {
-                    key: parse_quote!("a"),
-                    value: None,
-                },
-                Entry {
-                    key: parse_quote!(x),
-                    value: None,
-                },
-            ],
-            MacroKind::Hashed,
-        )
-        .unwrap();
-        assert!(matches!(res, EffectiveKeyKind::LiteralAndExpressionStrings));
     }
 
     #[test]
@@ -738,7 +452,7 @@ mod tests {
             ("usize", "usize"),
         ];
         for &(ty_str, expected) in cases {
-            let ty: syn::Type = parse_str(ty_str).unwrap();
+            let ty: Type = parse_str(ty_str).unwrap();
             let emitter = CollectionEmitter::new(&ty).value_type(&parse_quote!(i32));
             let key: Expr = if ty_str.starts_with('i') {
                 parse_quote!(-1)
@@ -757,12 +471,15 @@ mod tests {
             )
             .unwrap()
             .to_string();
+            // the indices of `isize` depend on the target
+            let implementation = if ty_str == "isize" {
+                "InlineScanMap"
+            } else {
+                "InlineDenseScalarLookupMap"
+            };
             let expected_entry = if ty_str.starts_with('i') { "(- 1 , 7)" } else { "(1 , 7)" };
             assert!(
-                tokens.contains("InlineDenseScalarLookupMap")
-                    && tokens.contains(expected)
-                    && tokens.contains(expected_entry)
-                    && !tokens.contains("1i32"),
+                tokens.contains(implementation) && tokens.contains(expected) && tokens.contains(expected_entry) && !tokens.contains("1i32"),
                 "{ty_str}: {tokens}"
             );
         }
@@ -826,7 +543,7 @@ mod tests {
         }
 
         // Error propagation from parse_literal_scalar_entries::<i128> (overflow) and emit_ordered_collection (static+mut)
-        let alias_ty: syn::Type = parse_quote!(KeyAlias);
+        let alias_ty: Type = parse_quote!(KeyAlias);
         let overflow_err = process(
             Payload {
                 entries: vec![Entry {

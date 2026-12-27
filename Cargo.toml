@@ -23,7 +23,6 @@ rust-version = "1.95.0"
 
 [workspace.dependencies]
 compact_str = { version = "0.10.0", default-features = false }
-const-random = { version = "0.1.20", default-features = false }
 criterion = { version = "0.8.2", default-features = false }
 equivalent = { version = "1.0.3", default-features = false }
 foldhash = { version = "0.2.0", default-features = false }

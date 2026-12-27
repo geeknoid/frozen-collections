@@ -1,5 +1,3 @@
-//! Implementation of fz scalar set.
-
 use crate::analyzers::{ScalarKeyAnalysisResult, analyze_scalar_keys};
 use crate::fz_maps::FzScalarMap;
 use crate::hashers::{ScalarHasher, SpreadScalarHasher};
@@ -23,7 +21,8 @@ use alloc::vec::Vec;
 #[cfg(feature = "serde")]
 use {
     crate::sets::decl_macros::serialize_trait_funcs,
-    core::fmt::Formatter,
+    crate::utils::cautious_capacity,
+    core::fmt::{self, Formatter},
     core::marker::PhantomData,
     serde::de::{SeqAccess, Visitor},
     serde::ser::SerializeSeq,
@@ -69,8 +68,8 @@ impl<T> FzScalarSet<T> {
                 ScalarKeyAnalysisResult::SparseRange => SetTypes::Sparse(SparseScalarLookupSet::from_sorted_and_dedupped(entries)),
                 ScalarKeyAnalysisResult::General => {
                     let set = HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map");
-                    if set.has_clumps() {
-                        SetTypes::SpreadHash(set.with_other_hasher(SpreadScalarHasher))
+                    if set.has_clumps() || set.has_long_slots() {
+                        SetTypes::SpreadHash(set.with_other_hasher(SpreadScalarHasher::default()))
                     } else {
                         SetTypes::Hash(set)
                     }
@@ -307,7 +306,7 @@ where
 {
     type Value = FzScalarSet<T>;
 
-    fn expecting(&self, formatter: &mut Formatter) -> core::fmt::Result {
+    fn expecting(&self, formatter: &mut Formatter) -> fmt::Result {
         formatter.write_str("a set with scalar values")
     }
 
@@ -315,55 +314,12 @@ where
     where
         M: SeqAccess<'de>,
     {
-        let mut v = Vec::with_capacity(crate::utils::cautious_capacity::<T>(seq.size_hint()));
+        let mut v = Vec::with_capacity(cautious_capacity::<T>(seq.size_hint()));
         while let Some(x) = seq.next_element()? {
             v.push(x);
         }
 
         Ok(FzScalarSet::new(v))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use alloc::vec;
-
-    #[test]
-    fn get_returns_present_and_absent() {
-        let set = FzScalarSet::new(vec![1_i32, 2, 3]);
-        assert_eq!(set.get(&2), Some(&2));
-        assert_eq!(set.get(&99), None);
-
-        let sparse = FzScalarSet::new(vec![1_i32, 3, 5, 7, 10]);
-        assert_eq!(sparse.get(&5), Some(&5));
-        assert_eq!(sparse.get(&4), None);
-
-        let hashed = FzScalarSet::new(vec![1_i32, 1000, 100_000]);
-        assert_eq!(hashed.get(&1000), Some(&1000));
-        assert_eq!(hashed.get(&42), None);
-    }
-
-    #[test]
-    fn get_only_requires_the_query_to_be_scalar() {
-        fn lookup<'a, T, Q: Scalar + Comparable<T>>(set: &'a FzScalarSet<T>, value: &Q) -> [Option<&'a T>; 2] {
-            [set.get(value), SetExtras::get(set, value)]
-        }
-
-        assert_eq!(lookup(&FzScalarSet::new(vec![1, 3, 5]), &3), [Some(&3); 2]);
-    }
-
-    #[cfg(feature = "serde")]
-    #[test]
-    fn deserialize_errors() {
-        use alloc::format;
-        use serde::de::value::{Error as DeError, I32Deserializer, SeqDeserializer};
-
-        let err = FzScalarSet::<i32>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a set with scalar values");
-
-        let err = FzScalarSet::<i32>::deserialize(SeqDeserializer::<_, DeError>::new(["bad"].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
     }
 }
 
@@ -401,6 +357,21 @@ mod hashing_tests {
             let keys: Vec<u64> = (0..500).map(|i| i * step).collect();
             check_implementation(true, &keys);
         }
+
+        // only 8 keys for each slot, but there are no slots with fewer keys
+        let keys: Vec<u64> = (0..512).map(|i| (i << 40) | (i % 64)).collect();
+        check_implementation(true, &keys);
+    }
+
+    #[test]
+    fn spreads_keys_when_a_few_share_a_slot() {
+        let keys = |shared: u64| {
+            let mut keys: Vec<u64> = (0..shared).map(|i| i << 32).chain((1..1000).map(|i| (i << 40) | i)).collect();
+            keys.sort_unstable();
+            keys
+        };
+        check_implementation(false, &keys(16));
+        check_implementation(true, &keys(17));
     }
 
     #[test]

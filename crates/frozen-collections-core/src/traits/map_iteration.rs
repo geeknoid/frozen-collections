@@ -1,6 +1,7 @@
-//! Implementation of map iteration.
-
 use core::hash::BuildHasher;
+
+#[cfg(feature = "std")]
+use alloc::collections::{BTreeMap, btree_map};
 
 /// Common iteration abstractions for maps.
 pub trait MapIteration<K, V>: IntoIterator<Item = (K, V)> {
@@ -137,36 +138,36 @@ where
 }
 
 #[cfg(feature = "std")]
-impl<K, V> MapIteration<K, V> for alloc::collections::BTreeMap<K, V> {
+impl<K, V> MapIteration<K, V> for BTreeMap<K, V> {
     type Iterator<'a>
-        = alloc::collections::btree_map::Iter<'a, K, V>
+        = btree_map::Iter<'a, K, V>
     where
         K: 'a,
         V: 'a;
 
     type KeyIterator<'a>
-        = alloc::collections::btree_map::Keys<'a, K, V>
+        = btree_map::Keys<'a, K, V>
     where
         K: 'a,
         V: 'a;
 
     type ValueIterator<'a>
-        = alloc::collections::btree_map::Values<'a, K, V>
+        = btree_map::Values<'a, K, V>
     where
         K: 'a,
         V: 'a;
 
-    type IntoKeyIterator = alloc::collections::btree_map::IntoKeys<K, V>;
-    type IntoValueIterator = alloc::collections::btree_map::IntoValues<K, V>;
+    type IntoKeyIterator = btree_map::IntoKeys<K, V>;
+    type IntoValueIterator = btree_map::IntoValues<K, V>;
 
     type MutIterator<'a>
-        = alloc::collections::btree_map::IterMut<'a, K, V>
+        = btree_map::IterMut<'a, K, V>
     where
         K: 'a,
         V: 'a;
 
     type ValueMutIterator<'a>
-        = alloc::collections::btree_map::ValuesMut<'a, K, V>
+        = btree_map::ValuesMut<'a, K, V>
     where
         K: 'a,
         V: 'a;

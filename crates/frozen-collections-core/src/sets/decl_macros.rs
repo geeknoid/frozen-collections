@@ -1,5 +1,3 @@
-//! Implementation of declarative macros.
-
 macro_rules! bitand_trait_funcs {
     () => {
         type Output = hashbrown::HashSet<T>;

@@ -214,18 +214,14 @@
 //! - **Linear Scan**. For very small collections, this avoids hashing completely by scanning through
 //!   the entries in linear order.
 //!
-//! - **Ordered Scan**. For very small collections where the keys implement the [`Ord`] trait,
-//!   this avoids hashing completely by scanning through the entries in linear order. Unlike the
-//!   Linear Scan strategy, this one can early exit when keys are not found during the scan.
+//! - **Perfect Hashing**. When a regular hash table would make some keys share a slot, this uses a small
+//!   additional table to give each key a slot of its own, such that lookups only ever look at a single entry.
 //!
 //! - **Classic Hashing**. This is the fallback when none of the previous strategies apply. The
 //!   frozen implementations are generally faster than [`std::collections::HashMap`] and
 //!   [`std::collections::HashSet`].
 //!
-//! - **Binary Search**. For relatively small collections where the keys implement the [`Ord`] trait,
-//!   classic binary searching is used.
-//!
-//! - **Eytzinger Search**. For larger collections where the keys implement the [`Ord`] trait,
+//! - **Eytzinger Search**. For collections where the keys implement the [`Ord`] trait,
 //!   a cache-friendly Eytzinger search is used.
 //!
 //! - **B-Tree Search**. For larger collections where the keys implement the [`Ord`] trait and own memory, such as

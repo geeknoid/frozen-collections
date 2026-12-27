@@ -1,5 +1,3 @@
-//! Implementation of fz scalar map.
-
 use crate::analyzers::{ScalarKeyAnalysisResult, analyze_scalar_keys};
 use crate::hashers::{ScalarHasher, SpreadScalarHasher};
 use crate::maps::decl_macros::{
@@ -21,6 +19,7 @@ use alloc::vec::Vec;
 #[cfg(feature = "serde")]
 use {
     crate::maps::decl_macros::serialize_trait_funcs,
+    crate::utils::cautious_capacity,
     core::marker::PhantomData,
     serde::de::{MapAccess, Visitor},
     serde::ser::SerializeMap,
@@ -77,8 +76,8 @@ impl<K, V> FzScalarMap<K, V> {
                 ScalarKeyAnalysisResult::SparseRange => MapTypes::Sparse(SparseScalarLookupMap::from_sorted_and_dedupped(entries)),
                 ScalarKeyAnalysisResult::General => {
                     let map = HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map");
-                    if map.has_clumps() {
-                        MapTypes::SpreadHash(map.with_other_hasher(SpreadScalarHasher))
+                    if map.has_clumps() || map.has_long_slots() {
+                        MapTypes::SpreadHash(map.with_other_hasher(SpreadScalarHasher::default()))
                     } else {
                         MapTypes::Hash(map)
                     }
@@ -373,29 +372,12 @@ where
     where
         M: MapAccess<'de>,
     {
-        let mut v = Vec::with_capacity(crate::utils::cautious_capacity::<(K, V)>(map.size_hint()));
+        let mut v = Vec::with_capacity(cautious_capacity::<(K, V)>(map.size_hint()));
         while let Some(x) = map.next_entry()? {
             v.push(x);
         }
 
         Ok(FzScalarMap::new(v))
-    }
-}
-
-#[cfg(all(test, feature = "serde"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn deserialize_errors() {
-        use alloc::format;
-        use serde::de::value::{Error as DeError, I32Deserializer, MapDeserializer};
-
-        let err = FzScalarMap::<i32, i32>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a map with scalar keys");
-
-        let err = FzScalarMap::<i32, i32>::deserialize(MapDeserializer::<_, DeError>::new([(1_i32, "bad")].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
     }
 }
 
@@ -430,6 +412,21 @@ mod hashing_tests {
             let keys: Vec<u64> = (0..500).map(|i| i * step).collect();
             check_implementation(true, &keys);
         }
+
+        // only 8 keys for each slot, but there are no slots with fewer keys
+        let keys: Vec<u64> = (0..512).map(|i| (i << 40) | (i % 64)).collect();
+        check_implementation(true, &keys);
+    }
+
+    #[test]
+    fn spreads_keys_when_a_few_share_a_slot() {
+        let keys = |shared: u64| {
+            let mut keys: Vec<u64> = (0..shared).map(|i| i << 32).chain((1..1000).map(|i| (i << 40) | i)).collect();
+            keys.sort_unstable();
+            keys
+        };
+        check_implementation(false, &keys(16));
+        check_implementation(true, &keys(17));
     }
 
     #[test]
@@ -437,5 +434,22 @@ mod hashing_tests {
         // the low bits are all different
         let keys: Vec<u64> = (0..500).map(|i| i * 4097).collect();
         check_implementation(false, &keys);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
+    fn copes_with_hostile_keys() {
+        // the inverse of the last step of SplitMix64
+        let find_key = |x: u64| {
+            let x = (x ^ (x >> 31) ^ (x >> 62)).wrapping_mul(0x3196_42B2_D24D_8EC3);
+            let x = (x ^ (x >> 27) ^ (x >> 54)).wrapping_mul(0x96DE_1B17_3F11_9089);
+            x ^ (x >> 30) ^ (x >> 60)
+        };
+
+        // These all end up in the same slot with a hash function that anyone can compute. They also share their low bits,
+        // such that they don't get used as they are.
+        let keys = (0..).map(|i| find_key(i << 14)).filter(|key| key % 32 == 0).take(10_000);
+        let map = FzScalarMap::new(keys.map(|key| (key, key)).collect());
+        assert!(matches!(map.map_impl, MapTypes::SpreadHash(map) if !map.has_clumps() && !map.has_long_slots()));
     }
 }

@@ -1,6 +1,4 @@
-//! Implementation of the remixed hasher.
-
-use crate::traits::{Hasher, StrBytesHasher};
+use crate::traits::{Hasher, StrBytesHasher, impl_key_eq_using_equivalent};
 
 /// Transforms the hash codes of another hasher, using a multiplier picked to avoid collisions for specific keys.
 ///
@@ -38,7 +36,7 @@ where
 
 impl<H> StrBytesHasher for RemixedHasher<H> where H: StrBytesHasher {}
 
-crate::traits::impl_key_eq_using_equivalent!([H] RemixedHasher<H>);
+impl_key_eq_using_equivalent!([H] RemixedHasher<H>);
 
 #[cfg(test)]
 mod tests {

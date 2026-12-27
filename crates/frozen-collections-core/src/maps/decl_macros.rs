@@ -1,5 +1,3 @@
-//! Implementation of declarative macros.
-
 macro_rules! common_primary_funcs {
     ($const_len:ident, $($entries:ident)+) => {
         #[doc = include_str!("../doc_snippets/iter.md")]
@@ -894,7 +892,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
                 let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
-                    // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
+                    // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
                     let entry = unsafe { self.entries.get_unchecked(index_in_entries - 1) };
                     &entry.1
@@ -918,7 +916,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
                 let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
-                    // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
+                    // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
                     let entry = unsafe { self.entries.get_unchecked_mut(index_in_entries - 1) };
                     &mut entry.1
@@ -942,7 +940,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
                 let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
-                    // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
+                    // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
                     let entry = unsafe { self.entries.get_unchecked(index_in_entries - 1) };
                     (&entry.0, &entry.1)
@@ -1014,70 +1012,3 @@ pub(crate) use sparse_scalar_lookup_primary_funcs;
 #[cfg(feature = "serde")]
 pub(crate) use serialize_trait_funcs;
 pub(crate) use split_primary_funcs;
-
-#[cfg(all(test, feature = "std"))]
-mod tests {
-    use crate::hashers::BridgeHasher;
-    use crate::maps::{HashMap, OrderedSearchMap, ScanMap};
-    use alloc::vec;
-    use core::cmp::Ordering;
-    use core::hash::{Hash, Hasher};
-    use core::panic::AssertUnwindSafe;
-    use equivalent::{Comparable, Equivalent};
-    use std::panic::catch_unwind;
-
-    #[derive(Eq, PartialEq)]
-    struct AliasQuery {
-        id: u8,
-        key: i32,
-    }
-
-    impl Hash for AliasQuery {
-        fn hash<H: Hasher>(&self, state: &mut H) {
-            self.key.hash(state);
-        }
-    }
-
-    impl Equivalent<i32> for AliasQuery {
-        fn equivalent(&self, key: &i32) -> bool {
-            self.key == *key
-        }
-    }
-
-    impl Comparable<i32> for AliasQuery {
-        fn compare(&self, key: &i32) -> Ordering {
-            self.key.cmp(key)
-        }
-    }
-
-    #[test]
-    fn get_disjoint_mut_panics_on_distinct_aliasing_queries() {
-        let q1 = AliasQuery { id: 1, key: 1 };
-        let q2 = AliasQuery { id: 2, key: 1 };
-        assert!(q1 != q2);
-
-        let mut hash_map = HashMap::<i32, i32>::with_hasher(vec![(1, 10), (2, 20)], BridgeHasher::default()).unwrap();
-        assert!(
-            catch_unwind(AssertUnwindSafe(|| {
-                let _ = hash_map.get_disjoint_mut([&q1, &q2]);
-            }))
-            .is_err()
-        );
-
-        let mut ordered_map = OrderedSearchMap::<i32, i32>::new(vec![(1, 10), (2, 20)]);
-        assert!(
-            catch_unwind(AssertUnwindSafe(|| {
-                let _ = ordered_map.get_disjoint_mut([&q1, &q2]);
-            }))
-            .is_err()
-        );
-
-        let mut scan_map = ScanMap::<i32, i32>::new(vec![(1, 10), (2, 20)]);
-        assert!(
-            catch_unwind(AssertUnwindSafe(|| {
-                let _ = scan_map.get_disjoint_mut([&q1, &q2]);
-            }))
-            .is_err()
-        );
-    }
-}

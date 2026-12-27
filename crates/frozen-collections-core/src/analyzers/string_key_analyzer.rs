@@ -1,5 +1,3 @@
-//! Implementation of string key analyzer.
-
 /// The recommended key type for a string collection.
 #[derive(PartialEq, Eq, Debug)]
 pub(crate) enum StringKeyType {

@@ -1,5 +1,3 @@
-//! Implementation of short form set.
-
 use crate::macros::parsing::payload::{Payload, parse_set_payload};
 use syn::parse::{Parse, ParseStream};
 

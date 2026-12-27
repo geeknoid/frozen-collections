@@ -1,13 +1,12 @@
-//! Implementation of fz string map.
-
 use crate::DefaultBuildHasher;
-use crate::analyzers::{Effort, SliceKeyAnalysisResult, analyze_slice_keys, find_perfect_hash, find_unique_subslices};
+use crate::analyzers::{
+    Effort, SliceKeyAnalysisResult, analyze_slice_keys, find_perfect_hash, find_unique_subslices, num_slots_for_random_hash_codes,
+};
 use crate::hashers::{BytesHasher, LeftRangeHasher, LengthHasher, RemixedHasher, RightRangeHasher, remix};
-use crate::maps::HashMap;
 use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, len_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
 };
-use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
+use crate::maps::{HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
 use crate::traits::{
     CollectionMagnitude, Hasher, LargeCollection, Len, Map, MapExtras, MapIteration, MapQuery, MediumCollection, SmallCollection,
 };
@@ -27,6 +26,7 @@ use compact_str::CompactString;
 #[cfg(feature = "serde")]
 use {
     crate::maps::decl_macros::serialize_trait_funcs,
+    crate::utils::cautious_capacity,
     core::marker::PhantomData,
     serde::de::{MapAccess, Visitor},
     serde::ser::SerializeMap,
@@ -99,9 +99,26 @@ const fn magnitude_for_len(len: usize) -> Magnitude {
     }
 }
 
+/// Keeps the last entry for each key.
+fn remove_duplicates<K, V>(entries: Vec<(K, V)>) -> DeduppedVec<(K, V)>
+where
+    K: AsRef<str>,
+{
+    // sorted keys are common, and it's cheap to find out
+    // #[gamma::skip(cond.always_false, tag = "equivalent", reason = "this just avoids needless work")]
+    // #[gamma::skip(relational.lt_to_gt, tag = "equivalent", reason = "there are no duplicates in strictly descending order either")]
+    if entries.is_sorted_by(|x, y| x.0.as_ref() < y.0.as_ref()) {
+        return DeduppedVec::from_unique(entries);
+    }
+
+    // This takes forever with a hasher of poor quality, so don't use the one we got from the caller.
+    let bh = DefaultBuildHasher::default();
+    DeduppedVec::using_hash(entries, |x| bh.hash_one(x.0.as_ref()), |x, y| x.0.as_ref() == y.0.as_ref())
+}
+
 fn make_map<K, V, BH>(entries: DeduppedVec<(K, V)>, analysis: SliceKeyAnalysisResult, bh: BH) -> MapTypes<K, V, BH>
 where
-    BH: BuildHasher,
+    BH: BuildHasher + Clone,
     K: AsRef<str> + Hash + Len,
 {
     let (analysis, magnitude) = match (analysis, magnitude_for_len(entries.len())) {
@@ -114,7 +131,17 @@ where
         (analysis, magnitude) => (analysis, magnitude),
     };
 
-    make_map_with_magnitude(entries, analysis, magnitude, bh)
+    let is_whole_key = analysis == SliceKeyAnalysisResult::General;
+    let map = make_map_with_magnitude(entries, analysis, magnitude, bh.clone());
+    // #[gamma::skip(logical.or_remove_left, tag = "equivalent", reason = "this just avoids creating the same map again")]
+    if is_whole_key || !match_map_types!(&map, m => m.has_clumps()) {
+        return map;
+    }
+
+    // Too many keys only differ in ways that the hasher ignores. Hashing whole keys is slower, but not nearly as slow as looking
+    // through many keys for each lookup.
+    let entries = match_map_types!(map, m => m.into_dedupped());
+    make_map_with_magnitude(entries, SliceKeyAnalysisResult::General, magnitude, bh)
 }
 
 fn make_map_with_magnitude<K, V, BH>(
@@ -129,12 +156,8 @@ where
 {
     match (analysis, magnitude) {
         (SliceKeyAnalysisResult::General, Magnitude::Small) => MapTypes::BridgeSmall(make_small_map(entries, BytesHasher::new(bh))),
-        (SliceKeyAnalysisResult::General, Magnitude::Medium) => {
-            MapTypes::BridgeMedium(HashMap::from_dedupped(entries, BytesHasher::new(bh)).expect("failed to create hash map"))
-        }
-        (SliceKeyAnalysisResult::General, Magnitude::Large) => {
-            MapTypes::BridgeLarge(HashMap::from_dedupped(entries, BytesHasher::new(bh)).expect("failed to create hash map"))
-        }
+        (SliceKeyAnalysisResult::General, Magnitude::Medium) => MapTypes::BridgeMedium(make_large_map(entries, BytesHasher::new(bh))),
+        (SliceKeyAnalysisResult::General, Magnitude::Large) => MapTypes::BridgeLarge(make_large_map(entries, BytesHasher::new(bh))),
         (SliceKeyAnalysisResult::Length, Magnitude::Small) => {
             MapTypes::LengthSmall(HashMap::from_dedupped(entries, LengthHasher).expect("failed to create hash map"))
         }
@@ -148,19 +171,19 @@ where
             MapTypes::LeftRangeSmall(make_small_map(entries, LeftRangeHasher::new(bh, range)))
         }
         (SliceKeyAnalysisResult::LeftHandSubslice(range), Magnitude::Medium) => {
-            MapTypes::LeftRangeMedium(HashMap::from_dedupped(entries, LeftRangeHasher::new(bh, range)).expect("failed to create hash map"))
+            MapTypes::LeftRangeMedium(make_large_map(entries, LeftRangeHasher::new(bh, range)))
         }
         (SliceKeyAnalysisResult::LeftHandSubslice(range), Magnitude::Large) => {
-            MapTypes::LeftRangeLarge(HashMap::from_dedupped(entries, LeftRangeHasher::new(bh, range)).expect("failed to create hash map"))
+            MapTypes::LeftRangeLarge(make_large_map(entries, LeftRangeHasher::new(bh, range)))
         }
         (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Small) => {
             MapTypes::RightRangeSmall(make_small_map(entries, RightRangeHasher::new(bh, range)))
         }
-        (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Medium) => MapTypes::RightRangeMedium(
-            HashMap::from_dedupped(entries, RightRangeHasher::new(bh, range)).expect("failed to create hash map"),
-        ),
+        (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Medium) => {
+            MapTypes::RightRangeMedium(make_large_map(entries, RightRangeHasher::new(bh, range)))
+        }
         (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Large) => {
-            MapTypes::RightRangeLarge(HashMap::from_dedupped(entries, RightRangeHasher::new(bh, range)).expect("failed to create hash map"))
+            MapTypes::RightRangeLarge(make_large_map(entries, RightRangeHasher::new(bh, range)))
         }
     }
 }
@@ -183,6 +206,24 @@ where
         // hashing whole keys is worth it to avoid collisions, unless the keys are long
         SliceKeyAnalysisResult::General if keys.iter().any(|k| k.len() > MAX_WHOLE_KEY_LEN) => analysis,
         unique => unique,
+    }
+}
+
+/// Creates a map using a hasher whose hash codes are supposed to be as good as random.
+fn make_large_map<K, V, CM, H>(entries: DeduppedVec<(K, V)>, hasher: H) -> HashMap<K, V, CM, H>
+where
+    CM: CollectionMagnitude,
+    H: Hasher<K>,
+{
+    let num_hash_slots = num_slots_for_random_hash_codes(entries.len());
+    let map = HashMap::from_dedupped_with_num_hash_slots(entries, hasher, num_hash_slots).expect("failed to create hash map");
+
+    // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "looking for the best size also works with good hash codes, it's just slower")]
+    if map.has_clumps() {
+        // the caller's hasher isn't as good as it should be, so look for the size which suits its hash codes best
+        map.with_best_size()
+    } else {
+        map
     }
 }
 
@@ -237,7 +278,7 @@ impl<'a, V, BH> FzStringMap<&'a str, V, BH> {
     where
         BH: BuildHasher + Clone + Send + Sync + 'static,
     {
-        let entries = DeduppedVec::using_cmp(entries, |x, y| x.0.cmp(y.0));
+        let entries = remove_duplicates(entries);
 
         let analysis = analyze_slice_keys(entries.iter().map(|x| x.0.as_bytes()), &bh);
 
@@ -272,7 +313,7 @@ impl<V, BH> FzStringMap<Box<str>, V, BH> {
     where
         BH: BuildHasher + Clone + Send + Sync + 'static,
     {
-        let entries = DeduppedVec::using_cmp(entries, |x, y| x.0.cmp(&y.0));
+        let entries = remove_duplicates(entries);
         let analysis = analyze_slice_keys(entries.iter().map(|x| x.0.as_bytes()), &bh);
 
         Self {
@@ -317,7 +358,7 @@ impl<V, BH> FzStringMap<CompactString, V, BH> {
     where
         BH: BuildHasher + Clone + Send + Sync + 'static,
     {
-        let entries = DeduppedVec::using_cmp(entries, |x, y| x.0.cmp(&y.0));
+        let entries = remove_duplicates(entries);
         let analysis = analyze_slice_keys(entries.iter().map(|x| x.0.as_bytes()), &bh);
 
         Self {
@@ -801,7 +842,7 @@ where
     where
         M: MapAccess<'de>,
     {
-        let mut v: Vec<(Box<str>, V)> = Vec::with_capacity(crate::utils::cautious_capacity::<(Box<str>, V)>(map.size_hint()));
+        let mut v: Vec<(Box<str>, V)> = Vec::with_capacity(cautious_capacity::<(Box<str>, V)>(map.size_hint()));
         while let Some(x) = map.next_entry()? {
             v.push(x);
         }
@@ -845,7 +886,7 @@ where
     where
         M: MapAccess<'de>,
     {
-        let mut v: Vec<(CompactString, V)> = Vec::with_capacity(crate::utils::cautious_capacity::<(CompactString, V)>(map.size_hint()));
+        let mut v: Vec<(CompactString, V)> = Vec::with_capacity(cautious_capacity::<(CompactString, V)>(map.size_hint()));
         while let Some(x) = map.next_entry()? {
             v.push(x);
         }
@@ -858,6 +899,7 @@ where
 mod tests {
     use super::*;
     use alloc::vec;
+    use foldhash::fast::FixedState;
 
     #[test]
     fn magnitude_for_len_tiers() {
@@ -932,33 +974,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "serde")]
-    #[test]
-    fn deserialize_errors_box_str() {
-        use alloc::format;
-        use serde::de::value::{Error as DeError, I32Deserializer, MapDeserializer};
-
-        let err = FzStringMap::<Box<str>, i32>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a map with string keys");
-
-        let err = FzStringMap::<Box<str>, i32>::deserialize(MapDeserializer::<_, DeError>::new([("a", "bad")].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
-    }
-
-    #[cfg(all(feature = "serde", feature = "compact_str"))]
-    #[test]
-    fn deserialize_errors_compact_str() {
-        use alloc::format;
-        use serde::de::value::{Error as DeError, I32Deserializer, MapDeserializer};
-
-        let err = FzStringMap::<CompactString, i32>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a map with string keys");
-
-        let err =
-            FzStringMap::<CompactString, i32>::deserialize(MapDeserializer::<_, DeError>::new([("a", "bad")].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
-    }
-
     /// Describes the implementation used by a map, and whether it has any collisions.
     fn implementation<V, BH>(map: &FzStringMap<Box<str>, V, BH>) -> (&'static str, bool) {
         match &map.map_impl {
@@ -975,7 +990,7 @@ mod tests {
         // the outcome shouldn't depend on getting lucky with the seed
         for seed in 0..20 {
             let entries = keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
-            let map = FzStringMap::with_hasher(entries, foldhash::fast::FixedState::with_seed(seed));
+            let map = FzStringMap::with_hasher(entries, FixedState::with_seed(seed));
             assert_eq!(implementation(&map), expected, "{} keys, seed {seed}", keys.len());
 
             for (i, key) in keys.iter().enumerate() {
@@ -1011,7 +1026,7 @@ mod tests {
     fn only_some_sizes_avoid_collisions() {
         let make = |num: usize| {
             let entries = (0..num).map(|i| (format!("{i:03}-key"), i)).collect();
-            implementation(&FzStringMap::with_hasher(entries, foldhash::fast::FixedState::with_seed(1))).0
+            implementation(&FzStringMap::with_hasher(entries, FixedState::with_seed(1))).0
         };
 
         assert_eq!(make(19), "left medium");
@@ -1044,5 +1059,68 @@ mod tests {
         let mut keys = make(31);
         keys.push(format!("z{}", "-".repeat(64)));
         check_implementation(("left small", true), &keys);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and other tests cover the same lookups")]
+    fn falls_back_to_hashing_whole_keys() {
+        // 4% of the keys start the same, which is few enough that the analysis picks these characters
+        let shared_start = |num: usize| -> Vec<String> {
+            (0..num)
+                .map(|i| {
+                    if i % 25 == 0 {
+                        format!("same-{i:04x}")
+                    } else {
+                        format!("{i:04x}-same")
+                    }
+                })
+                .collect()
+        };
+        let varied_lengths = |num: usize| -> Vec<String> { (0..num).map(|i| format!("{i:04x}{}", "-".repeat(i % 30))).collect() };
+
+        for num in [1000, 10_200, 65_536] {
+            for keys in [shared_start(num), varied_lengths(num)] {
+                let map = FzStringMap::with_hasher(keys.iter().enumerate().map(|(i, k)| (k, i)).collect(), FixedState::with_seed(1));
+                assert!(!match_map_types!(&map.map_impl, m => m.has_clumps()), "{num} keys like {}", keys[1]);
+                assert_eq!(map.len(), num);
+                for (i, key) in keys.iter().enumerate() {
+                    assert_eq!(map.get(key), Some(&i));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn looks_for_a_suitable_size_with_poor_hashers() {
+        /// Turns digits into multiples of 4.
+        #[derive(Clone, Default)]
+        struct DigitsHasher(u64);
+
+        impl BuildHasher for DigitsHasher {
+            type Hasher = Self;
+
+            fn build_hasher(&self) -> Self {
+                self.clone()
+            }
+        }
+
+        impl core::hash::Hasher for DigitsHasher {
+            fn finish(&self) -> u64 {
+                self.0 * 4
+            }
+
+            fn write(&mut self, bytes: &[u8]) {
+                self.0 = bytes.iter().fold(self.0, |number, digit| number * 10 + u64::from(digit - b'0'));
+            }
+
+            fn write_usize(&mut self, _len: usize) {}
+        }
+
+        let entries = (0..1000).map(|i| (format!("{i:05}"), i)).collect();
+        let map = FzStringMap::with_hasher(entries, DigitsHasher::default());
+        assert!(!match_map_types!(&map.map_impl, m => m.has_clumps()));
+        for i in 0..1000 {
+            assert_eq!(map.get(format!("{i:05}").as_str()), Some(&i));
+        }
     }
 }

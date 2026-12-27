@@ -1,5 +1,3 @@
-//! Implementation of perfect hash map.
-
 use crate::hash_tables::PerfectHashTable;
 use crate::hashers::BridgeHasher;
 use crate::maps::decl_macros::{

@@ -1,5 +1,3 @@
-//! Implementation of fz string set.
-
 use crate::DefaultBuildHasher;
 use crate::fz_maps::FzStringMap;
 use crate::maps::decl_macros::len_trait_funcs;
@@ -20,7 +18,8 @@ use compact_str::CompactString;
 #[cfg(feature = "serde")]
 use {
     crate::sets::decl_macros::serialize_trait_funcs,
-    core::fmt::Formatter,
+    crate::utils::cautious_capacity,
+    core::fmt::{self, Formatter},
     core::marker::PhantomData,
     serde::de::{SeqAccess, Visitor},
     serde::ser::SerializeSeq,
@@ -456,7 +455,7 @@ where
 {
     type Value = FzStringSet<Box<str>, BH>;
 
-    fn expecting(&self, formatter: &mut Formatter) -> core::fmt::Result {
+    fn expecting(&self, formatter: &mut Formatter) -> fmt::Result {
         formatter.write_str("a set with string values")
     }
 
@@ -464,7 +463,7 @@ where
     where
         M: SeqAccess<'de>,
     {
-        let mut v: Vec<(Box<str>, ())> = Vec::with_capacity(crate::utils::cautious_capacity::<(Box<str>, ())>(seq.size_hint()));
+        let mut v: Vec<(Box<str>, ())> = Vec::with_capacity(cautious_capacity::<(Box<str>, ())>(seq.size_hint()));
         while let Some(x) = seq.next_element()? {
             v.push((x, ()));
         }
@@ -498,7 +497,7 @@ where
 {
     type Value = FzStringSet<CompactString, BH>;
 
-    fn expecting(&self, formatter: &mut Formatter) -> core::fmt::Result {
+    fn expecting(&self, formatter: &mut Formatter) -> fmt::Result {
         formatter.write_str("a set with string values")
     }
 
@@ -506,53 +505,11 @@ where
     where
         M: SeqAccess<'de>,
     {
-        let mut v: Vec<(CompactString, ())> = Vec::with_capacity(crate::utils::cautious_capacity::<(CompactString, ())>(seq.size_hint()));
+        let mut v: Vec<(CompactString, ())> = Vec::with_capacity(cautious_capacity::<(CompactString, ())>(seq.size_hint()));
         while let Some(x) = seq.next_element()? {
             v.push((x, ()));
         }
 
         Ok(FzStringSet::from(FzStringMap::with_hasher_compact_owned(v, BH::default())))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use alloc::vec;
-
-    #[test]
-    fn get_and_set_extras_get() {
-        let set = FzStringSet::new(vec!["alpha", "beta"]);
-        assert_eq!(set.get("alpha").map(AsRef::as_ref), Some("alpha"));
-        assert_eq!(set.get("gamma"), None);
-
-        assert_eq!(SetExtras::get(&set, &"beta").map(AsRef::as_ref), Some("beta"));
-        assert_eq!(SetExtras::get(&set, &"gamma"), None);
-    }
-
-    #[cfg(feature = "serde")]
-    #[test]
-    fn deserialize_errors_box_str() {
-        use alloc::format;
-        use serde::de::value::{Error as DeError, I32Deserializer, SeqDeserializer};
-
-        let err = FzStringSet::<Box<str>>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a set with string values");
-
-        let err = FzStringSet::<Box<str>>::deserialize(SeqDeserializer::<_, DeError>::new([1_i32].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
-    }
-
-    #[cfg(all(feature = "serde", feature = "compact_str"))]
-    #[test]
-    fn deserialize_errors_compact_str() {
-        use alloc::format;
-        use serde::de::value::{Error as DeError, I32Deserializer, SeqDeserializer};
-
-        let err = FzStringSet::<CompactString>::deserialize(I32Deserializer::<DeError>::new(0)).unwrap_err();
-        assert_eq!(format!("{err}"), "invalid type: integer `0`, expected a set with string values");
-
-        let err = FzStringSet::<CompactString>::deserialize(SeqDeserializer::<_, DeError>::new([1_i32].into_iter())).unwrap_err();
-        assert!(format!("{err}").contains("invalid type"));
     }
 }

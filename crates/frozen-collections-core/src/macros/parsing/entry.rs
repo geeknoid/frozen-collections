@@ -1,5 +1,3 @@
-//! Implementation of entry.
-
 use syn::parse::{Parse, ParseStream};
 use syn::{Expr, Token};
 

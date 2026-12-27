@@ -1,5 +1,3 @@
-//! Implementation of short form map.
-
 use crate::macros::parsing::payload::{Payload, parse_map_payload};
 use syn::parse::{Parse, ParseStream};
 

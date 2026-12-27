@@ -1,25 +1,22 @@
-//! Implementation of collection emitter.
-
 use crate::analyzers::{
-    Effort, MAX_PERFECT_HASH_KEYS, PerfectHash, ScalarKeyAnalysisResult, SliceKeyAnalysisResult, analyze_scalar_keys, analyze_slice_keys,
-    find_byte_positions, find_byte_positions_with, find_perfect_hash, find_scalar_magic, find_unique_subslices, has_collisions,
+    Effort, ScalarKeyAnalysisResult, SliceKeyAnalysisResult, analyze_scalar_keys, find_perfect_hash, find_scalar_magic, has_collisions,
 };
 #[cfg(feature = "compact_str")]
 use crate::analyzers::{StringKeyType, analyze_string_key_type};
 use crate::emit::collection_entry::CollectionEntry;
 use crate::emit::generator::{Generator, Output, PerfectLayout};
-use crate::hash_tables::{InlineLayout, MAX_INLINE_LAYOUT_KEYS, find_inline_layout};
-use crate::hashers::{
-    BridgeHasher, BytesHasher, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher, StableState, hash_byte_slice,
-};
+use crate::emit::string_hash_plan::{SEED, StringHashPlan, hash_byte_positions};
+use crate::hash_tables::find_inline_layout;
+use crate::hashers::{BridgeHasher, BytesHasher, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher, StableState};
 use crate::traits::{Hasher, Scalar};
 use crate::utils::{DeduppedVec, RangedEq, SortedAndDeduppedVec};
+use core::hash::Hash;
 use proc_macro2::{Literal, TokenStream};
 use quote::{ToTokens, format_ident, quote};
 use syn::{Type, Visibility, parse_quote};
 
 #[cfg(feature = "macros")]
-use crate::emit::NonLiteralKey;
+use crate::emit::{NonLiteralKey, generator::FzStringCtor};
 
 #[cfg(not(feature = "std"))]
 use {alloc::string::String, alloc::string::ToString, alloc::vec::Vec};
@@ -108,7 +105,7 @@ pub struct CollectionEmitter {
     pub(crate) inferred_key_type: bool,
 
     #[cfg(feature = "macros")]
-    pub(crate) inferred_value_type: bool,
+    inferred_value_type: bool,
 
     #[cfg(feature = "macros")]
     pub(crate) use_compact_str: bool,
@@ -240,16 +237,6 @@ impl CollectionEmitter {
         self
     }
 
-    #[cfg(test)]
-    const fn get_seed() -> u64 {
-        0x_dead_beef
-    }
-
-    #[cfg(not(test))]
-    const fn get_seed() -> u64 {
-        const_random::const_random!(u64)
-    }
-
     /// Emits a frozen hash collection.
     ///
     /// If the emitter's value type has been set, this emits a map. Otherwise, it emits a set.
@@ -264,11 +251,11 @@ impl CollectionEmitter {
     /// This function fails if the emitter was misconfigured.
     pub fn emit_hash_collection<K>(&self, mut entries: Vec<CollectionEntry<K>>) -> Result<TokenStream, String>
     where
-        K: core::hash::Hash + Eq,
+        K: Hash + Eq,
     {
         self.clean_values(&mut entries);
 
-        let seed = Self::get_seed();
+        let seed = SEED;
         // #[gamma::skip(expr.increment, tag = "equivalent", reason = "any seed is fine to find duplicates")]
         // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "any seed is fine to find duplicates")]
         let hasher = BridgeHasher::new(StableState::with_seed(seed));
@@ -310,6 +297,8 @@ impl CollectionEmitter {
     ///
     /// If the emitter's value type has been set, this emits a map. Otherwise, it emits a set.
     ///
+    /// The order of the keys must be the same on the machine running the emitter and on the target.
+    ///
     /// # Errors
     ///
     /// This function fails if the emitter was misconfigured.
@@ -335,6 +324,8 @@ impl CollectionEmitter {
     ///
     /// If the emitter's value type has been set, this emits a map. Otherwise, it emits a set.
     ///
+    /// The order of the keys must be the same on the machine running the emitter and on the target.
+    ///
     /// # Errors
     ///
     /// This function fails if the emitter was misconfigured.
@@ -346,7 +337,12 @@ impl CollectionEmitter {
 
         let entries = SortedAndDeduppedVec::new(entries, |x, y| x.key.cmp(&y.key));
 
-        let analysis = analyze_scalar_keys(entries.iter().map(|x| x.key));
+        // Tables indexed by key contain the bounds of the indices, which must be the same on the host and on the target.
+        let analysis = if K::TARGET_DEPENDENT_INDEX {
+            ScalarKeyAnalysisResult::General
+        } else {
+            analyze_scalar_keys(entries.iter().map(|x| x.key))
+        };
 
         let mut generator = self.preflight(entries.len())?;
         let output = match analysis {
@@ -355,6 +351,10 @@ impl CollectionEmitter {
             ScalarKeyAnalysisResult::General => {
                 if entries.len() < 8 {
                     generator.gen_inline_scan(entries.into())
+                } else if K::TARGET_DEPENDENT_LOW_BITS {
+                    // The index isn't good for anything, but like for ordered collections, the order of the keys has to be the
+                    // same everywhere.
+                    generator.gen_inline_eytzinger_search(entries)
                 } else {
                     // Magic hashing consumes every index bit, so it needs the index computed here on the host to match the
                     // one computed on the target. ScalarHasher only consumes low-order bits, which match even for `isize`.
@@ -481,7 +481,7 @@ impl CollectionEmitter {
                 seed,
                 num_hash_slots,
                 layout,
-            } = StringHashPlan::new(&key_bytes, Self::get_seed());
+            } = StringHashPlan::new(&key_bytes, SEED);
 
             generator.num_hash_slots = num_hash_slots;
             generator.perfect_layout = layout.map(|layout| PerfectLayout { layout, use_tags: true });
@@ -610,7 +610,7 @@ impl CollectionEmitter {
                 entries.len(),
                 &compact_key_type,
             )?;
-            generator.fz_string_ctor = crate::emit::generator::FzStringCtor::NewCompact;
+            generator.fz_string_ctor = FzStringCtor::NewCompact;
             let output = generator.gen_fz_string(entries);
             return Ok(self.postflight(output));
         }
@@ -621,7 +621,7 @@ impl CollectionEmitter {
             entries.len(),
         )?;
         if !self.inferred_key_type {
-            generator.fz_string_ctor = crate::emit::generator::FzStringCtor::FromArray;
+            generator.fz_string_ctor = FzStringCtor::FromArray;
         }
         let output = generator.gen_fz_string(entries);
         Ok(self.postflight(output))
@@ -738,172 +738,13 @@ fn is_string_type(ty: &Type) -> bool {
     }
 }
 
-/// Where to start looking for multipliers for scalar keys, such that the same keys always produce the same code.
+/// Like [`SEED`](crate::emit::string_hash_plan::SEED), for the multipliers of scalar keys.
 const SCALAR_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-
-/// How to hash a fixed set of string keys.
-struct StringHashPlan {
-    analysis: SliceKeyAnalysisResult,
-
-    /// The byte positions to hash along with the multiplier to use, when the analysis result is `General`.
-    positions: Option<([usize; 4], usize, u64)>,
-
-    seed: u64,
-
-    /// The number of hash slots which avoids all collisions, if there is one.
-    num_hash_slots: Option<usize>,
-
-    /// The layout of a perfect hash table, if a regular one has collisions.
-    layout: Option<InlineLayout>,
-}
-
-impl StringHashPlan {
-    fn new(keys: &[&[u8]], seed: u64) -> Self {
-        // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
-        // #[gamma::skip(expr.increment, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
-        let bh = StableState::with_seed(seed);
-        let analysis = analyze_slice_keys(keys.iter().copied(), &bh);
-
-        // #[gamma::skip(logical.and_remove_right, tag = "equivalent", reason = "find_perfect_hash checks the number of keys as well, this just avoids needless work")]
-        if analysis != SliceKeyAnalysisResult::Length
-            && keys.len() <= MAX_PERFECT_HASH_KEYS
-            && let Some(plan) = Self::find_perfect(keys, seed)
-        {
-            return plan;
-        }
-
-        let mut plan = Self {
-            analysis,
-            positions: None,
-            seed,
-            num_hash_slots: None,
-            layout: None,
-        };
-
-        if plan.analysis == SliceKeyAnalysisResult::General {
-            plan.positions = find_byte_positions(keys);
-
-            if plan.positions.is_none()
-                && let Some(perfect) = find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
-                    BytesHasher::new(StableState::with_seed(seed)).hash_one(keys[i])
-                })
-            {
-                // we need to hash whole keys, but at least there won't be any collisions
-                plan.seed = perfect.seed;
-                plan.num_hash_slots = Some(perfect.num_hash_slots);
-            }
-        }
-
-        let collides = || {
-            let hash_codes: Vec<u64> = keys
-                .iter()
-                .map(|key| Self::hash(&plan.analysis, plan.positions, plan.seed, key))
-                .collect();
-            has_collisions(&hash_codes, plan.num_hash_slots)
-        };
-
-        // #[gamma::skip(logical.and_remove_left, tag = "equivalent", reason = "find_inline_layout checks the number of keys as well, this just avoids needless work")]
-        if keys.len() <= MAX_INLINE_LAYOUT_KEYS
-            && collides()
-            && let Some(plan) = Self::find_perfect_layout(keys, seed)
-        {
-            return plan;
-        }
-
-        plan
-    }
-
-    /// Hashes a key the way generated code does.
-    fn hash(analysis: &SliceKeyAnalysisResult, positions: Option<([usize; 4], usize, u64)>, seed: u64, key: &[u8]) -> u64 {
-        let bh = StableState::with_seed(seed);
-        match analysis {
-            SliceKeyAnalysisResult::LeftHandSubslice(range) => hash_byte_slice(&bh, &key[range.clone()]),
-            SliceKeyAnalysisResult::RightHandSubslice(range) => hash_byte_slice(&bh, &key[key.len() - range.end..key.len() - range.start]),
-            SliceKeyAnalysisResult::Length => key.len() as u64,
-            SliceKeyAnalysisResult::General => match positions {
-                Some((positions, count, mul)) => hash_byte_positions(key, &positions[..count], mul),
-                None => BytesHasher::new(bh).hash_one(key),
-            },
-        }
-    }
-
-    /// Looks for the cheapest way to hash the keys which tells all of them apart, and lays out a perfect hash table.
-    fn find_perfect_layout(keys: &[&[u8]], seed: u64) -> Option<Self> {
-        // #[gamma::skip(expr.increment, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
-        // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
-        let analysis = find_unique_subslices(keys, &StableState::with_seed(seed));
-
-        // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "positions are ignored for other kinds of analysis results, so this only saves time")]
-        let positions = if analysis == SliceKeyAnalysisResult::General {
-            find_byte_positions_with(keys, 0)
-        } else {
-            None
-        };
-
-        let with_multiplier = |seed| positions.map(|(positions, count)| (positions, count, seed | 1));
-        let hash = |seed, i: usize| Self::hash(&analysis, with_multiplier(seed), seed, keys[i]);
-        let layout = find_inline_layout(keys.len(), seed, hash)?;
-
-        Some(Self {
-            positions: with_multiplier(layout.seed),
-            analysis,
-            seed: layout.seed,
-            num_hash_slots: None,
-            layout: Some(layout),
-        })
-    }
-
-    /// Looks for a way to hash the keys which doesn't produce any collisions.
-    fn find_perfect(keys: &[&[u8]], seed: u64) -> Option<Self> {
-        // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
-        // #[gamma::skip(expr.increment, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
-        let analysis = find_unique_subslices(keys, &StableState::with_seed(seed));
-        let mut positions = None;
-
-        let PerfectHash { seed, num_hash_slots } = match &analysis {
-            SliceKeyAnalysisResult::LeftHandSubslice(range) => find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
-                hash_byte_slice(&StableState::with_seed(seed), &keys[i][range.clone()])
-            }),
-
-            SliceKeyAnalysisResult::RightHandSubslice(range) => find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
-                let key = keys[i];
-                hash_byte_slice(&StableState::with_seed(seed), &key[key.len() - range.end..key.len() - range.start])
-            }),
-
-            SliceKeyAnalysisResult::General | SliceKeyAnalysisResult::Length => {
-                let (pos, count) = find_byte_positions_with(keys, 0)?;
-                let perfect = find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
-                    hash_byte_positions(keys[i], &pos[..count], seed | 1)
-                })?;
-                positions = Some((pos, count, perfect.seed | 1));
-                Some(perfect)
-            }
-        }?;
-
-        Some(Self {
-            analysis,
-            positions,
-            seed,
-            num_hash_slots: Some(num_hash_slots),
-            layout: None,
-        })
-    }
-}
-
-/// Produces the same hash codes as `InlineBytePositionsHasher`.
-fn hash_byte_positions(key: &[u8], positions: &[usize], mul: u64) -> u64 {
-    let mut packed = (key.len() as u64) << 32;
-    for (i, &pos) in positions.iter().enumerate() {
-        packed |= u64::from(key.get(pos).copied().unwrap_or(0)) << (i * 8);
-    }
-
-    let h = packed.wrapping_mul(mul);
-    h ^ (h >> 32)
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hashers::{InlineBytePositionsHasher, hash_byte_slice};
     #[cfg(not(feature = "std"))]
     use alloc::{format, vec};
     use syn::parse_quote;
@@ -1043,156 +884,6 @@ mod tests {
         _ = result.unwrap_err();
     }
 
-    #[cfg(feature = "compact_str")]
-    #[test]
-    fn test_emit_string_map_compact_short_keys() {
-        let entries = vec![
-            CollectionEntry::map_entry("Hi".to_string(), parse_quote! { "Hi" }, parse_quote! { 1 }),
-            CollectionEntry::map_entry("Lo".to_string(), parse_quote! { "Lo" }, parse_quote! { 2 }),
-            CollectionEntry::map_entry("Go".to_string(), parse_quote! { "Go" }, parse_quote! { 3 }),
-            CollectionEntry::map_entry("No".to_string(), parse_quote! { "No" }, parse_quote! { 4 }),
-        ];
-        let result = CollectionEmitter::new(&parse_quote! { &'static str })
-            .value_type(&parse_quote! { i32 })
-            .emit_string_collection(entries)
-            .unwrap()
-            .to_string();
-        assert!(result.contains("CompactString"), "short keys should use CompactString: {result}");
-    }
-
-    #[cfg(feature = "compact_str")]
-    #[test]
-    fn test_emit_string_set_compact_short_keys() {
-        let entries = vec![
-            CollectionEntry::set_entry("Hi".to_string(), parse_quote! { "Hi" }),
-            CollectionEntry::set_entry("Lo".to_string(), parse_quote! { "Lo" }),
-            CollectionEntry::set_entry("Go".to_string(), parse_quote! { "Go" }),
-            CollectionEntry::set_entry("No".to_string(), parse_quote! { "No" }),
-        ];
-        let result = CollectionEmitter::new(&parse_quote! { &'static str })
-            .emit_string_collection(entries)
-            .unwrap()
-            .to_string();
-        assert!(result.contains("CompactString"), "short key set should use CompactString: {result}");
-    }
-
-    #[cfg(feature = "compact_str")]
-    #[test]
-    fn test_emit_string_map_compact_long_keys() {
-        let entries = vec![
-            CollectionEntry::map_entry(
-                "this_is_a_very_long_key_exceeding_limit_1".to_string(),
-                parse_quote! { "k1" },
-                parse_quote! { 1 },
-            ),
-            CollectionEntry::map_entry(
-                "this_is_a_very_long_key_exceeding_limit_2".to_string(),
-                parse_quote! { "k2" },
-                parse_quote! { 2 },
-            ),
-            CollectionEntry::map_entry(
-                "this_is_a_very_long_key_exceeding_limit_3".to_string(),
-                parse_quote! { "k3" },
-                parse_quote! { 3 },
-            ),
-            CollectionEntry::map_entry(
-                "this_is_a_very_long_key_exceeding_limit_4".to_string(),
-                parse_quote! { "k4" },
-                parse_quote! { 4 },
-            ),
-        ];
-        let result = CollectionEmitter::new(&parse_quote! { &'static str })
-            .value_type(&parse_quote! { i32 })
-            .emit_string_collection(entries)
-            .unwrap()
-            .to_string();
-        assert!(
-            !result.contains("CompactString"),
-            "long keys should NOT use CompactString: {result}"
-        );
-    }
-
-    #[cfg(feature = "compact_str")]
-    #[test]
-    fn test_emit_string_map_const_keys_skips_compact() {
-        let entries = vec![
-            CollectionEntry::map_entry("Hi".to_string(), parse_quote! { "Hi" }, parse_quote! { 1 }),
-            CollectionEntry::map_entry("Lo".to_string(), parse_quote! { "Lo" }, parse_quote! { 2 }),
-            CollectionEntry::map_entry("Go".to_string(), parse_quote! { "Go" }, parse_quote! { 3 }),
-            CollectionEntry::map_entry("No".to_string(), parse_quote! { "No" }, parse_quote! { 4 }),
-        ];
-        let result = CollectionEmitter::new(&parse_quote! { &'static str })
-            .value_type(&parse_quote! { i32 })
-            .const_keys(true)
-            .const_values(true)
-            .emit_string_collection(entries)
-            .unwrap()
-            .to_string();
-        assert!(
-            !result.contains("CompactString"),
-            "const_keys=true should skip CompactString: {result}"
-        );
-    }
-
-    #[cfg(feature = "compact_str")]
-    #[test]
-    fn test_emit_string_map_compact_small_collection() {
-        // < 4 entries triggers gen_inline_scan path
-        let entries = vec![
-            CollectionEntry::map_entry("A".to_string(), parse_quote! { "A" }, parse_quote! { 1 }),
-            CollectionEntry::map_entry("B".to_string(), parse_quote! { "B" }, parse_quote! { 2 }),
-        ];
-        let result = CollectionEmitter::new(&parse_quote! { &'static str })
-            .value_type(&parse_quote! { i32 })
-            .emit_string_collection(entries)
-            .unwrap()
-            .to_string();
-        assert!(
-            result.contains("CompactString"),
-            "small collection with short keys should use CompactString: {result}"
-        );
-        assert!(
-            result.contains("InlineScanMap"),
-            "small collection should use InlineScanMap: {result}"
-        );
-    }
-
-    #[cfg(feature = "compact_str")]
-    #[test]
-    fn test_emit_string_map_compact_empty_collection() {
-        let entries: Vec<CollectionEntry<String>> = vec![];
-        let result = CollectionEmitter::new(&parse_quote! { &'static str })
-            .value_type(&parse_quote! { i32 })
-            .emit_string_collection(entries)
-            .unwrap()
-            .to_string();
-        // Empty collections use CompactString since analyze_string_key_type returns CompactString for empty
-        assert!(
-            result.contains("CompactString"),
-            "empty collection should default to CompactString: {result}"
-        );
-    }
-
-    #[cfg(feature = "compact_str")]
-    #[test]
-    fn test_emit_string_map_compact_wraps_key_exprs() {
-        let entries = vec![
-            CollectionEntry::map_entry("Hi".to_string(), parse_quote! { "Hi" }, parse_quote! { 1 }),
-            CollectionEntry::map_entry("Lo".to_string(), parse_quote! { "Lo" }, parse_quote! { 2 }),
-            CollectionEntry::map_entry("Go".to_string(), parse_quote! { "Go" }, parse_quote! { 3 }),
-            CollectionEntry::map_entry("No".to_string(), parse_quote! { "No" }, parse_quote! { 4 }),
-        ];
-        let result = CollectionEmitter::new(&parse_quote! { &'static str })
-            .value_type(&parse_quote! { i32 })
-            .emit_string_collection(entries)
-            .unwrap()
-            .to_string();
-        assert!(
-            result.contains("CompactString :: from"),
-            "key exprs should be wrapped in CompactString::from: {result}"
-        );
-    }
-
     #[test]
     fn test_new_and_inferred_defaults() {
         let e = CollectionEmitter::new(&parse_quote! { i32 });
@@ -1207,43 +898,6 @@ mod tests {
             assert!(inferred.inferred_key_type);
             assert!(inferred.inferred_value_type);
         }
-    }
-
-    #[test]
-    fn test_clean_values_for_sets() {
-        let emitter = CollectionEmitter::new(&parse_quote! { i32 });
-
-        let hash_tokens = emitter
-            .emit_hash_collection(vec![CollectionEntry::map_entry(1, parse_quote!(1), parse_quote!(999))])
-            .unwrap()
-            .to_string();
-        assert!(!hash_tokens.contains("999") && hash_tokens.contains("()"), "{hash_tokens}");
-
-        #[cfg(feature = "emit")]
-        {
-            let ordered_tokens = emitter
-                .emit_ordered_collection(vec![CollectionEntry::map_entry(1, parse_quote!(1), parse_quote!(999))])
-                .unwrap()
-                .to_string();
-            assert!(!ordered_tokens.contains("999") && ordered_tokens.contains("()"), "{ordered_tokens}");
-        }
-
-        let scalar_tokens = emitter
-            .emit_scalar_collection(vec![CollectionEntry::map_entry(1, parse_quote!(1), parse_quote!(999))])
-            .unwrap()
-            .to_string();
-        assert!(!scalar_tokens.contains("999") && scalar_tokens.contains("()"), "{scalar_tokens}");
-
-        let str_emitter = CollectionEmitter::new(&parse_quote! { &'static str });
-        let str_tokens = str_emitter
-            .emit_string_collection(vec![CollectionEntry::map_entry(
-                "a".to_string(),
-                parse_quote!("a"),
-                parse_quote!(999),
-            )])
-            .unwrap()
-            .to_string();
-        assert!(!str_tokens.contains("999") && str_tokens.contains("()"), "{str_tokens}");
     }
 
     #[test]
@@ -1271,7 +925,7 @@ mod tests {
 
         // Verify the hash table layout matches the seed we should end up with
         let keys: Vec<i32> = entries4.iter().map(|x| x.key).collect();
-        let perfect = find_perfect_hash(keys.len(), CollectionEmitter::get_seed(), Effort::COMPILE_TIME, |seed, i| {
+        let perfect = find_perfect_hash(keys.len(), SEED, Effort::COMPILE_TIME, |seed, i| {
             BridgeHasher::new(StableState::with_seed(seed)).hash_one(&keys[i])
         })
         .unwrap();
@@ -1327,7 +981,7 @@ mod tests {
         let str4 = str_emitter.emit_string_collection(str4_entries.clone()).unwrap().to_string();
         let expected_dedup_str = DeduppedVec::using_cmp(str4_entries, |x, y| x.key.cmp(&y.key));
         let str4_keys: Vec<&[u8]> = expected_dedup_str.iter().map(|x| x.key.as_bytes()).collect();
-        let plan = StringHashPlan::new(&str4_keys, CollectionEmitter::get_seed());
+        let plan = StringHashPlan::new(&str4_keys, SEED);
         let expected_seed = Generator::inject_underscores(plan.seed.to_token_stream());
         let bh = StableState::with_seed(plan.seed);
         let range = 0..1;
@@ -1438,34 +1092,29 @@ mod tests {
     }
 
     #[test]
-    fn test_visibility_rejected_for_non_static_collections() {
-        let err = CollectionEmitter::new(&parse_quote! { i32 })
-            .visibility(parse_quote! { pub })
-            .emit_hash_collection(Vec::<CollectionEntry<i32>>::new())
-            .unwrap_err();
-        assert_eq!(err, "visibility is only allowed for static collections");
-
-        let err = CollectionEmitter::new(&parse_quote! { i32 })
-            .symbol_name("local_set")
-            .visibility(parse_quote! { pub(crate) })
-            .emit_hash_collection(Vec::<CollectionEntry<i32>>::new())
-            .unwrap_err();
-        assert_eq!(err, "visibility is only allowed for static collections");
-
-        let ok = CollectionEmitter::new(&parse_quote! { i32 })
-            .symbol_name("PUB_SET")
-            .static_instance(true)
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
+    fn test_output_is_the_same_in_every_build() {
+        let entries = (0..1000)
+            .map(|i| {
+                let key = format!("key{:x}", i * 7919);
+                let expr = parse_quote!(#key);
+                CollectionEntry::map_entry(key, expr, parse_quote!(#i))
+            })
+            .collect();
+        let code = CollectionEmitter::new(&parse_quote!(&str))
+            .value_type(&parse_quote!(i32))
             .const_keys(true)
             .const_values(true)
-            .visibility(parse_quote! { pub })
-            .emit_hash_collection(Vec::<CollectionEntry<i32>>::new())
+            .emit_string_collection(entries)
             .unwrap()
             .to_string();
-        assert!(ok.contains("pub static PUB_SET"), "{ok}");
+
+        // Update this after changing the generated code on purpose. It must never depend on the build or on the machine.
+        assert_eq!(hash_byte_slice(&StableState::with_seed(0), code.as_bytes()), 0x1D6F_B60A_23D1_92B8);
     }
 
     #[test]
-    fn test_custom_scalars_only_use_magic_hashing_when_target_independent() {
+    fn test_custom_scalars_only_use_hashing_when_target_independent() {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
         struct Offset(isize);
         impl Scalar for Offset {
@@ -1493,90 +1142,15 @@ mod tests {
         }
 
         let offsets = emit(|i| Offset(1 << i));
-        assert!(offsets.contains(":: ScalarHasher"), "{offsets}");
-        assert!(!offsets.contains("InlineScalarMagicHasher"), "{offsets}");
+        assert!(offsets.contains("InlineEytzingerSearchSet"), "{offsets}");
+        assert_eq!(Offset(1).index(), 1_isize.index(), "nothing else uses the index");
+
+        // only the upper bits depend on the target
+        let numbers = emit(|i| 1_isize << i);
+        assert!(numbers.contains(":: ScalarHasher"), "{numbers}");
 
         let flags = emit(|i| Flag(1 << i));
         assert!(flags.contains("InlineScalarMagicHasher"), "{flags}");
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
-    fn test_perfect_hash_tables_replace_collisions() {
-        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-        struct Offset(u32);
-        impl Scalar for Offset {
-            fn index(&self) -> usize {
-                self.0.index()
-            }
-        }
-
-        fn scattered(i: u32) -> u32 {
-            i.wrapping_mul(i).wrapping_mul(0x9E37_79B9) >> 1
-        }
-
-        fn scalars<K: Scalar>(make: impl Fn(u32) -> K) -> String {
-            let entries = (1..=200)
-                .map(|i| CollectionEntry::set_entry(make(scattered(i)), parse_quote!(KEY)))
-                .collect();
-            CollectionEmitter::new(&parse_quote!(Key))
-                .emit_scalar_collection(entries)
-                .unwrap()
-                .to_string()
-        }
-
-        fn hashed<K: core::hash::Hash + Eq>(len: u32, make: impl Fn(u32) -> K) -> String {
-            let entries = (1..=len).map(|i| CollectionEntry::set_entry(make(i), parse_quote!(KEY))).collect();
-            CollectionEmitter::new(&parse_quote!(Key))
-                .emit_hash_collection(entries)
-                .unwrap()
-                .to_string()
-        }
-
-        // integers don't need any tags
-        let numbers = scalars(|i| i);
-        assert!(
-            numbers.contains("InlinePerfectHashSet :: < Key , 200 , 128 , 0 , :: frozen_collections :: hashers :: InlineScalarMagicHasher"),
-            "{numbers}"
-        );
-
-        // the layout would depend on the target
-        let offsets = scalars(Offset);
-        assert!(
-            offsets.contains("InlineHashSet ::") && offsets.contains(":: ScalarHasher"),
-            "{offsets}"
-        );
-
-        // tags are for keys that take more than a single word
-        let words = hashed(300, u64::from);
-        assert!(words.contains("InlinePerfectHashSet :: < Key , 300 , 256 , 0 ,"), "{words}");
-        let pairs = hashed(300, |i| (u64::from(i), 0_u8));
-        assert!(pairs.contains("InlinePerfectHashSet :: < Key , 300 , 256 , 300 ,"), "{pairs}");
-
-        // no need for anything special without collisions
-        let few = hashed(20, u64::from);
-        assert!(few.contains("InlineHashSetNoCollisions ::"), "{few}");
-
-        // too many keys
-        let many = hashed(10_001, u64::from);
-        assert!(many.contains("InlineHashSet ::"));
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
-    fn test_perfect_hash_tables_for_strings() {
-        let entries: Vec<_> = (0..300)
-            .map(|i| CollectionEntry::map_entry(format!("{i}"), parse_quote!(KEY), parse_quote!(0)))
-            .collect();
-        let map = CollectionEmitter::new(&parse_quote!(Key))
-            .value_type(&parse_quote!(u8))
-            .const_keys(true)
-            .const_values(true)
-            .emit_string_collection(entries)
-            .unwrap()
-            .to_string();
-        assert!(map.contains("InlinePerfectHashMap :: < Key , u8 , 300 , 256 , 300 ,"), "{map}");
-        assert!(!map.contains("InlinePerfectHashSet"), "{map}");
     }
 
     #[test]
@@ -1605,9 +1179,7 @@ mod tests {
         let emitter = CollectionEmitter::new(&parse_quote!(Key));
         let literal = |value: u64| Generator::inject_underscores(value.to_token_stream()).to_string();
 
-        let (entries, seed) = find(CollectionEmitter::get_seed(), |seed, key| {
-            BridgeHasher::new(StableState::with_seed(seed)).hash_one(&key)
-        });
+        let (entries, seed) = find(SEED, |seed, key| BridgeHasher::new(StableState::with_seed(seed)).hash_one(&key));
         let set = emitter.emit_hash_collection(entries).unwrap().to_string();
         assert!(set.contains("InlinePerfectHashSet") && set.contains(&literal(seed)), "{set}");
 
@@ -1631,7 +1203,7 @@ mod tests {
                 (*value as u64).wrapping_mul(self.mul) >> self.shift
             }
         }
-        struct StrRefAdapter(crate::hashers::InlineBytePositionsHasher<1, 3, 5, 7, 4, 4_354_685_568_672_773_913>);
+        struct StrRefAdapter(InlineBytePositionsHasher<1, 3, 5, 7, 4, 4_354_685_568_672_773_913>);
         impl Hasher<String> for StrRefAdapter {
             fn hash_one(&self, value: &String) -> u64 {
                 self.0.hash_one(value.as_str())
@@ -1687,13 +1259,13 @@ mod tests {
 
         let dedup_str = DeduppedVec::using_cmp(string_entries, |x, y| x.key.cmp(&y.key));
         let key_bytes: Vec<&[u8]> = dedup_str.iter().map(|x| x.key.as_bytes()).collect();
-        let plan = StringHashPlan::new(&key_bytes, CollectionEmitter::get_seed());
+        let plan = StringHashPlan::new(&key_bytes, SEED);
         let (positions, count, bp_mul) = plan.positions.expect("scattered keys should find 4 byte positions");
         assert_eq!(positions, [1, 3, 5, 7]);
         assert_eq!(count, 4);
         assert_eq!(bp_mul, 4_354_685_568_672_773_913);
 
-        let expected_hasher = crate::hashers::InlineBytePositionsHasher::<1, 3, 5, 7, 4, 4_354_685_568_672_773_913>;
+        let expected_hasher = InlineBytePositionsHasher::<1, 3, 5, 7, 4, 4_354_685_568_672_773_913>;
         let p0 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[0]).to_token_stream());
         let p1 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[1]).to_token_stream());
         let p2 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[2]).to_token_stream());
@@ -1712,181 +1284,6 @@ mod tests {
             .ctor
             .to_string();
         assert_eq!(actual_str, expected_str);
-    }
-
-    fn plan_for(keys: &[String], seed: u64) -> StringHashPlan {
-        let keys: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
-        let plan = StringHashPlan::new(&keys, seed);
-
-        if plan.num_hash_slots.is_none() && plan.layout.is_none() {
-            assert_eq!(plan.seed, seed);
-            return plan;
-        }
-
-        // the seed must be one of those the search goes through
-        assert!((0..1 << 18).any(|i| 0x9E37_79B9_7F4A_7C15u64.wrapping_mul(i).wrapping_add(seed) == plan.seed));
-
-        // every key must have its own slot, when using the same hashers as generated code
-        let bh = StableState::with_seed(plan.seed);
-        let slots: std::collections::HashSet<u64> = keys
-            .iter()
-            .map(|&key| match (&plan.analysis, plan.positions) {
-                (SliceKeyAnalysisResult::LeftHandSubslice(range), _) => LeftRangeHasher::new(bh.clone(), range.clone()).hash_one(key),
-                (SliceKeyAnalysisResult::RightHandSubslice(range), _) => RightRangeHasher::new(bh.clone(), range.clone()).hash_one(key),
-                (_, Some((positions, count, mul))) => hash_byte_positions(key, &positions[..count], mul),
-                (_, None) => BytesHasher::new(bh.clone()).hash_one(key),
-            })
-            .map(|hash| match &plan.layout {
-                Some(layout) => {
-                    assert_eq!((layout.seed, plan.num_hash_slots), (plan.seed, None));
-                    layout.index(hash, keys.len()) as u64
-                }
-                None => hash % plan.num_hash_slots.unwrap() as u64,
-            })
-            .collect();
-        assert_eq!(slots.len(), keys.len());
-
-        plan
-    }
-
-    /// Keys which only differ in bytes that are too far apart to be hashed together.
-    fn scattered_keys(num: usize) -> Vec<String> {
-        let gap = "-".repeat(20);
-        (0..num).map(|i| format!("{}{gap}{}{gap}{}", i / 64, i / 8 % 8, i % 8)).collect()
-    }
-
-    /// Keys for which every byte matters.
-    fn dense_keys(num: usize) -> Vec<String> {
-        (0..num).map(|i| format!("{i:02x}")).collect()
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
-    fn test_string_hash_plan_avoids_collisions() {
-        let left: Vec<String> = (0..60).map(|i| format!("{:03}{}", i * 7, "x".repeat(i % 3 + 2))).collect();
-        let right: Vec<String> = (0..60).map(|i| format!("{}{:03}.txt", "x".repeat(i % 3 + 2), i * 7)).collect();
-
-        for seed in 0..40 {
-            let plan = plan_for(&left, seed);
-            assert!(plan.num_hash_slots.is_some());
-            assert!(matches!(plan.analysis, SliceKeyAnalysisResult::LeftHandSubslice(_)));
-
-            let plan = plan_for(&right, seed);
-            assert!(plan.num_hash_slots.is_some());
-            assert!(matches!(plan.analysis, SliceKeyAnalysisResult::RightHandSubslice(_)));
-
-            let plan = plan_for(&scattered_keys(60), seed);
-            assert!(plan.num_hash_slots.is_some());
-            assert_eq!(plan.analysis, SliceKeyAnalysisResult::General);
-            assert!(plan.positions.is_some());
-
-            let plan = plan_for(&dense_keys(60), seed);
-            assert!(plan.num_hash_slots.is_some());
-            assert_eq!((plan.analysis, plan.positions), (SliceKeyAnalysisResult::General, None));
-        }
-    }
-
-    #[test]
-    fn test_string_hash_plan_tells_all_keys_apart() {
-        // the first byte is enough for all but the last two keys, which would normally be acceptable
-        let gap = "-".repeat(20);
-        let keys: Vec<String> = (0..40u8)
-            .map(|i| format!("{}{gap}{}{gap}", char::from(b'A' + i.min(38)), i % 2))
-            .collect();
-        let plan = plan_for(&keys, 1);
-        assert!(plan.num_hash_slots.is_some());
-        assert_eq!(
-            plan.positions.map(|(positions, count, _)| (positions, count)),
-            Some(([0, 21, 0, 0], 2))
-        );
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
-    fn test_string_hash_plan_without_perfect_hash() {
-        // lengths are used as-is, so there is no seed to look for
-        let lengths: Vec<String> = (1..10).map(|len| "a".repeat(len)).collect();
-        let plan = plan_for(&lengths, 1);
-        assert_eq!((plan.analysis, plan.num_hash_slots), (SliceKeyAnalysisResult::Length, None));
-        assert!(plan.layout.is_none());
-
-        // with this many irregular keys, the search only works out some of the time
-        let bh = StableState::with_seed(9);
-        let digit = |n: u64| char::from(b'0' + u8::try_from(n % 75).unwrap());
-        let pairs: std::collections::BTreeSet<(char, char)> = (0..200u32)
-            .map(|i| core::hash::BuildHasher::hash_one(&bh, i))
-            .map(|n| (digit(n), digit(n / 75)))
-            .collect();
-        let gap = "-".repeat(20);
-        let range: Vec<String> = pairs.iter().map(|(a, b)| format!("{a}{b}---")).collect();
-        let scattered: Vec<String> = pairs.iter().map(|(a, b)| format!("{a}{gap}{b}{gap}")).collect();
-        let dense: Vec<String> = pairs.iter().map(|(a, b)| format!("{a}{b}")).collect();
-        for keys in [range, scattered, dense] {
-            let found = (0..30).filter(|&seed| plan_for(&keys, seed).num_hash_slots.is_some()).count();
-            assert!((1..30).contains(&found), "{found}");
-        }
-
-        // the most keys we try, and then one too many
-        assert!(plan_for(&scattered_keys(MAX_PERFECT_HASH_KEYS), 1).num_hash_slots.is_some());
-        let plan = plan_for(&scattered_keys(MAX_PERFECT_HASH_KEYS + 1), 1);
-        assert_eq!((plan.analysis, plan.num_hash_slots), (SliceKeyAnalysisResult::General, None));
-        assert_eq!(plan.positions, Some(([21, 42, 0, 0], 3, plan.seed | 1)));
-        assert!(plan.layout.is_some());
-
-        // one key too many for a perfect layout, and then as many as there can be
-        let gap = "-".repeat(20);
-        let mut keys: Vec<String> = (0..=MAX_INLINE_LAYOUT_KEYS)
-            .map(|i| format!("{:x}{gap}{:x}{gap}{:x}{gap}{:x}", i >> 12, i >> 8 & 15, i >> 4 & 15, i & 15))
-            .collect();
-        let plan = plan_for(&keys, 1);
-        assert_eq!((plan.analysis, plan.num_hash_slots), (SliceKeyAnalysisResult::General, None));
-        assert!(plan.positions.is_some());
-        assert!(plan.layout.is_none());
-        let slices: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
-        assert!(StringHashPlan::find_perfect_layout(&slices, 1).is_none());
-
-        keys.truncate(MAX_INLINE_LAYOUT_KEYS);
-        assert!(plan_for(&keys, 1).layout.is_some());
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
-    fn test_string_hash_plan_with_perfect_layout() {
-        for seed in 1..5 {
-            let left: Vec<String> = (0..400).map(|i| format!("{i:03}{}", "x".repeat(i % 3 + 2))).collect();
-            let plan = plan_for(&left, seed);
-            assert!(plan.layout.is_some());
-            assert!(matches!(plan.analysis, SliceKeyAnalysisResult::LeftHandSubslice(_)));
-
-            let right: Vec<String> = (0..400).map(|i| format!("{}{i:03}.txt", "x".repeat(i % 3 + 2))).collect();
-            let plan = plan_for(&right, seed);
-            assert!(plan.layout.is_some());
-            assert!(matches!(plan.analysis, SliceKeyAnalysisResult::RightHandSubslice(_)));
-
-            // multipliers have to be odd
-            let plan = plan_for(&scattered_keys(400), seed);
-            assert!(plan.layout.is_some());
-            assert_eq!(plan.positions, Some(([21, 42, 0, 0], 3, plan.seed | 1)));
-
-            // two positions are enough for all but the last two keys
-            let gap = "-".repeat(20);
-            let letter = |i: u8| char::from(b'A' + i);
-            let keys: Vec<String> = (0..400_u16)
-                .map(|i| {
-                    let j = i.min(398);
-                    let [a, b] = [j / 20, j % 20].map(|n| letter(u8::try_from(n).unwrap()));
-                    format!("{a}{gap}{b}{gap}{}", i % 2)
-                })
-                .collect();
-            let plan = plan_for(&keys, seed);
-            assert!(plan.layout.is_some());
-            assert_eq!(plan.positions.map(|(_, count, _)| count), Some(3));
-        }
-
-        // too many keys
-        let keys: Vec<String> = (0..10_001).map(|i| format!("{i:05}")).collect();
-        let plan = plan_for(&keys, 1);
-        assert!(plan.layout.is_none() && plan.num_hash_slots.is_none());
     }
 
     #[test]

@@ -1,5 +1,3 @@
-//! Implementation of long form map.
-
 use crate::macros::parsing::payload::{Payload, parse_map_payload};
 use proc_macro2::Ident;
 use syn::parse::{Parse, ParseStream};

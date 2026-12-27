@@ -1,5 +1,3 @@
-//! Implementation of hash code analyzer.
-
 use crate::utils::BitVec;
 
 #[cfg(not(feature = "std"))]
@@ -12,20 +10,32 @@ pub(crate) struct HashCodeAnalysisResult {
 
     /// The number of collisions when using the recommended table size.
     #[cfg(test)]
-    pub(crate) num_hash_collisions: usize,
+    num_hash_collisions: usize,
+}
+
+// thresholds to categorize input sizes
+const MEDIUM_INPUT_SIZE_THRESHOLD: usize = 128;
+const LARGE_INPUT_SIZE_THRESHOLD: usize = 1000;
+
+/// What is a satisfactory rate of hash collisions?
+const ACCEPTABLE_COLLISION_PERCENTAGE: usize = 5;
+
+/// Returns the table size that [`analyze_hash_codes`] picks for hash codes which are as good as random.
+///
+/// Random hash codes have too many collisions in a table of any size that we consider, so the smallest one always wins,
+/// and there's no need to try them. Returns `None` for few enough keys that trying is worthwhile.
+pub(crate) const fn num_slots_for_random_hash_codes(num_hash_codes: usize) -> Option<usize> {
+    if num_hash_codes < MEDIUM_INPUT_SIZE_THRESHOLD {
+        None
+    } else {
+        Some((num_hash_codes - num_hash_codes * ACCEPTABLE_COLLISION_PERCENTAGE / 100).next_power_of_two())
+    }
 }
 
 /// Look for an "optimal" hash table size for a given set of hash codes.
 pub(crate) fn analyze_hash_codes(hash_codes: impl Iterator<Item = u64>) -> HashCodeAnalysisResult {
-    // What is a satisfactory rate of hash collisions?
-    const ACCEPTABLE_COLLISION_PERCENTAGE: usize = 5;
-
-    // By how much do we shrink the acceptable # collisions per iteration?
+    // The percentage of the acceptable collisions which is still acceptable when doubling the size of the table.
     const ACCEPTABLE_COLLISION_PERCENTAGE_OF_REDUCTION: usize = 20;
-
-    // thresholds to categorize input sizes
-    const MEDIUM_INPUT_SIZE_THRESHOLD: usize = 128;
-    const LARGE_INPUT_SIZE_THRESHOLD: usize = 1000;
 
     // the amount by which the table can be larger than the input
     const MAX_SMALL_INPUT_MULTIPLIER: usize = 10;
@@ -97,14 +107,11 @@ pub(crate) fn analyze_hash_codes(hash_codes: impl Iterator<Item = u64>) -> HashC
         }
 
         if num_collisions <= acceptable_collisions {
-            // we have a winner!
             // #[gamma::skip(loop.break_to_continue, tag = "timeout", reason = "Replacing break with continue skips advancing num_slots, causing an infinite loop")]
             break;
         }
 
-        // The larger the table, the fewer collisions we tolerate. The idea
-        // here is to reduce the risk of a table getting very big and still
-        // having a relatively high count of collisions.
+        // The larger the table, the fewer collisions we tolerate, so that a big table isn't also full of collisions.
         acceptable_collisions = acceptable_collisions * ACCEPTABLE_COLLISION_PERCENTAGE_OF_REDUCTION / 100;
 
         // #[gamma::skip(stmt.delete_assign, tag = "timeout", reason = "Removing the slot count update prevents num_slots from advancing, causing an infinite loop")]
@@ -124,9 +131,8 @@ pub(crate) fn analyze_hash_codes(hash_codes: impl Iterator<Item = u64>) -> HashC
 
 #[cfg(test)]
 mod tests {
-    use rand::RngExt;
-    use rand::SeedableRng;
     use rand::rngs::StdRng;
+    use rand::{RngExt, SeedableRng};
 
     use super::*;
 
@@ -219,12 +225,12 @@ mod tests {
         assert_eq!(r.num_hash_slots, 128);
         assert_eq!(r.num_hash_collisions, 6);
 
-        // len = 200: acceptable_collisions = 200 * 5 / 100 = 10 (differs from % 100, + 5, / 5, / 101)
+        // len = 200: acceptable_collisions = 200 * 5 / 100 = 10
         let r = analyze_hash_codes(codes_with_collisions_at(200, 10, 256).into_iter());
         assert_eq!(r.num_hash_slots, 256);
         assert_eq!(r.num_hash_collisions, 10);
 
-        // len = 198: acceptable_collisions = 198 * 5 / 100 = 9 (whereas / 99 gives 10)
+        // len = 198: acceptable_collisions = 198 * 5 / 100 = 9
         let r = analyze_hash_codes(codes_with_collisions_at(198, 10, 256).into_iter());
         assert_eq!(r.num_hash_slots, 512);
         assert_eq!(r.num_hash_collisions, 0);
@@ -291,15 +297,33 @@ mod tests {
         };
 
         // len = 2000: initial acceptable = 100; after 2048 fails (120 > 100), reduced to 100 * 20 / 100 = 20.
-        // At 4096, 20 <= 20 succeeds (differs from % 100, + 20, / 20, / 101).
+        // At 4096, 20 <= 20 succeeds.
         let r = analyze_hash_codes(make_codes(2000).into_iter());
         assert_eq!(r.num_hash_slots, 4096);
         assert_eq!(r.num_hash_collisions, 20);
 
-        // len = 1980: initial acceptable = 99; reduced to 99 * 20 / 100 = 19 (whereas / 99 gives 20, no-op gives 99).
+        // len = 1980: initial acceptable = 99; reduced to 99 * 20 / 100 = 19.
         // At 4096, 20 > 19 fails, so it grows to 8192 with 0 collisions.
         let r = analyze_hash_codes(make_codes(1980).into_iter());
         assert_eq!(r.num_hash_slots, 8192);
         assert_eq!(r.num_hash_collisions, 0);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
+    fn random_hash_codes_get_the_same_size_without_a_search() {
+        assert_eq!(num_slots_for_random_hash_codes(127), None);
+
+        let mut state = 1_u64;
+        for num in [128, 134, 135, 269, 270, 999, 1000, 1077, 1078, 5000, 20_000] {
+            let hash_codes: Vec<u64> = (0..num)
+                .map(|_| {
+                    state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+                    state >> 20
+                })
+                .collect();
+            let expected = analyze_hash_codes(hash_codes.into_iter()).num_hash_slots;
+            assert_eq!(num_slots_for_random_hash_codes(num), Some(expected), "{num} hash codes");
+        }
     }
 }

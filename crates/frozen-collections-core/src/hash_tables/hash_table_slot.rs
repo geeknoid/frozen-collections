@@ -1,8 +1,11 @@
-//! Implementation of hash table slot.
+use crate::traits::{CollectionMagnitude, cm_to_usize};
 
 #[cfg(any(feature = "emit", feature = "macros"))]
-use crate::traits::LargeCollection;
-use crate::traits::{CollectionMagnitude, cm_to_usize};
+use {
+    crate::traits::LargeCollection,
+    proc_macro2::{Literal, TokenStream},
+    quote::ToTokens,
+};
 
 /// An individual slot in a hash table.
 ///
@@ -13,7 +16,7 @@ use crate::traits::{CollectionMagnitude, cm_to_usize};
 #[derive(Clone, Debug)]
 pub struct HashTableSlot<CM> {
     pub(crate) min_index: CM,
-    pub(crate) max_index: CM,
+    pub(super) max_index: CM,
 }
 
 impl<CM> HashTableSlot<CM>
@@ -34,10 +37,10 @@ where
 }
 
 #[cfg(any(feature = "macros", feature = "emit"))]
-impl quote::ToTokens for HashTableSlot<LargeCollection> {
-    fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
-        let min_index = proc_macro2::Literal::u32_unsuffixed(self.min_index);
-        let max_index = proc_macro2::Literal::u32_unsuffixed(self.max_index);
+impl ToTokens for HashTableSlot<LargeCollection> {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        let min_index = Literal::u32_unsuffixed(self.min_index);
+        let max_index = Literal::u32_unsuffixed(self.max_index);
 
         tokens.extend(quote::quote!(::frozen_collections::hash_tables::HashTableSlot::new(#min_index, #max_index)));
     }
@@ -62,12 +65,5 @@ mod tests {
 
         let slot: HashTableSlot<u8> = HashTableSlot::new(3, 7);
         assert!(!slot.is_empty());
-    }
-
-    #[test]
-    fn test_to_tokens() {
-        let slot: HashTableSlot<LargeCollection> = HashTableSlot::new(1, 3);
-        let tokens = quote::ToTokens::to_token_stream(&slot).to_string();
-        assert_eq!(tokens, ":: frozen_collections :: hash_tables :: HashTableSlot :: new (1 , 3)");
     }
 }

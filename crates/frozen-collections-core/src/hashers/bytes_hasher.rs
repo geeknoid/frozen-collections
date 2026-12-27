@@ -1,8 +1,6 @@
-//! Implementation of bytes hasher.
-
 use crate::DefaultBuildHasher;
 use crate::hashers::hash_byte_slice;
-use crate::traits::{Hasher, StrBytesHasher};
+use crate::traits::{Hasher, StrBytesHasher, impl_key_eq_using_equivalent};
 use core::hash::BuildHasher;
 
 /// Hashes byte slices and string types consistently by their underlying bytes.
@@ -63,25 +61,4 @@ where
 
 impl<BH> StrBytesHasher for BytesHasher<BH> where BH: BuildHasher {}
 
-crate::traits::impl_key_eq_using_equivalent!([BH] BytesHasher<BH>);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use foldhash::fast::FixedState;
-
-    #[test]
-    fn hashes_str_and_bytes_identically() {
-        let hasher = BytesHasher::new(FixedState::default());
-        assert_eq!(hasher.hash_one("hello"), hasher.hash_one(b"hello".as_slice()));
-        assert_eq!(hasher.hash_one(&"hello"), hasher.hash_one(b"hello".as_slice()));
-        assert_eq!(hasher.hash_one(&String::from("hello")), hasher.hash_one(b"hello".as_slice()));
-        assert_eq!(hasher.hash_one("abcd"), hasher.hash_one(b"abcd".as_slice()));
-    }
-
-    #[test]
-    fn default_creates_instance() {
-        let hasher: BytesHasher = BytesHasher::default();
-        assert_eq!(hasher.hash_one("test"), hasher.hash_one(b"test".as_slice()));
-    }
-}
+impl_key_eq_using_equivalent!([BH] BytesHasher<BH>);

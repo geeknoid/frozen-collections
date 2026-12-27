@@ -1,8 +1,6 @@
-//! Implementation of map.
-
 use crate::macros::parsing::long_form_map::LongFormMap;
 use crate::macros::parsing::short_form_map::ShortFormMap;
-use syn::parse::Parse;
+use syn::parse::{Parse, ParseStream};
 use syn::{Token, Visibility};
 
 #[expect(
@@ -15,7 +13,7 @@ pub(crate) enum Map {
 }
 
 impl Parse for Map {
-    fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
         let visibility = input.parse::<Visibility>()?;
         if visibility != Visibility::Inherited && !input.peek(Token![static]) {
             return Err(input.error("expected `static`"));

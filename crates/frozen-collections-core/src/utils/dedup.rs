@@ -2,8 +2,7 @@
 
 use core::cmp::Ordering;
 use core::ops::Index;
-use hashbrown::HashSet as HashbrownSet;
-use hashbrown::HashTable as HashbrownTable;
+use hashbrown::{HashSet as HashbrownSet, HashTable as HashbrownTable};
 
 #[cfg(not(feature = "std"))]
 use {alloc::boxed::Box, alloc::vec::Vec};
@@ -35,6 +34,7 @@ impl<T> DeduppedVec<T> {
         Self { inner: entries }
     }
 
+    #[cfg(any(feature = "emit", feature = "macros", test))]
     pub(crate) fn using_cmp(entries: Vec<T>, cmp: impl Fn(&T, &T) -> Ordering) -> Self {
         let v = SortedAndDeduppedVec::new(entries, cmp);
         Self { inner: v.inner }
@@ -197,6 +197,7 @@ where
 mod tests {
     use super::*;
     use alloc::vec;
+    use core::cell::Cell;
 
     #[test]
     fn test_slow_dedup_by_keep_last_no_duplicates() {
@@ -260,7 +261,7 @@ mod tests {
 
     #[test]
     fn test_using_hash_skips_hashing_for_single_entry_and_dedups_two() {
-        let hash_calls = core::cell::Cell::new(0usize);
+        let hash_calls = Cell::new(0usize);
         let hasher = |&(k, _): &(u64, &str)| {
             hash_calls.set(hash_calls.get() + 1);
             k
