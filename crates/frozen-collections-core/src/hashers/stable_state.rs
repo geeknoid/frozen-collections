@@ -274,3 +274,15 @@ fn mix(state: u64, bytes: &[u8], first: usize, second: usize) -> u64 {
 
     folded_multiply(load(first) ^ state, load(second) ^ SEEDS[0])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pointer_sized_numbers_hash_like_64_bits() {
+        let state = StableState::default();
+        assert_eq!(state.hash_one(7_usize), state.hash_one(7_u64));
+        assert_eq!(state.hash_one(-7_isize), state.hash_one(-7_i64));
+    }
+}

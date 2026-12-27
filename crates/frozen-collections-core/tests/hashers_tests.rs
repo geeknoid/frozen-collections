@@ -220,13 +220,6 @@ mod stable_state {
         );
     }
 
-    #[test]
-    fn pointer_sized_numbers_hash_like_64_bits() {
-        let state = StableState::default();
-        assert_eq!(state.hash_one(7_usize), state.hash_one(7_u64));
-        assert_eq!(state.hash_one(-7_isize), state.hash_one(-7_i64));
-    }
-
     #[cfg(all(target_pointer_width = "64", target_endian = "little"))]
     #[test]
     fn matches_the_original() {
