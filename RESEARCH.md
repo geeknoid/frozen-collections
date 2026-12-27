@@ -5,7 +5,6 @@ Open performance research and optimization ideas for `frozen-collections`. Every
 ## Contents
 
 - [Hash Maps & Sets](#hash-maps--sets)
-- [Ordered Maps & Sets](#ordered-maps--sets)
 
 ---
 
@@ -26,24 +25,3 @@ Open performance research and optimization ideas for `frozen-collections`. Every
 - **References:**
   - Rasmus Pagh & Flemming Friche Rodler, *"Cuckoo Hashing"* (Journal of Algorithms, 2004)
   - Bin Fan, Dave G. Andersen, Michael Kaminsky, Michael D. Mitzenmacher, *"Cuckoo Filter: Practically Better Than Bloom"* (CoNEXT 2014): https://arxiv.org/abs/1407.1859
-
----
-
-## Ordered Maps & Sets
-
-### 3. Implicit Static B-Tree (S-Tree / S+ Tree) with Optional SIMD Intra-Node Search
-- **Targets:** `FzOrderedMap`, `FzOrderedSet`, `InlineEytzingerSearchMap`
-- **Idea:** Generalize Eytzinger's 1-key-per-node layout to an implicit (pointerless) **B-tree / S-tree** where each node holds `B` keys filling a 64-byte cache line (e.g., 16 `i32`s or 8 `i64`s). Tree height drops by a factor of $\log_2(B + 1)$ (~4× fewer cache misses than Eytzinger on large maps), and for primitive scalar keys, intra-node search can be branchless or SIMD-vectorized (1–2 instructions per level).
-- **Trade-offs:** Most impactful for primitive/small `Ord` keys and medium-to-large ordered collections (256+ entries) where Eytzinger spills L1/L2 cache; arbitrary `Ord` types (like `Record { String, i32 }`) still benefit from reduced tree height if keys are stored compactly.
-- **References:**
-  - Sergey Slotin, *Algorithmica — Static B-Trees (S-Tree and S+ Tree)*: https://en.algorithmica.org/hpc/data-structures/static-b-trees/
-  - Paul-Virak Khuong & Pat Morin, *"Array Layouts for Comparison-Based Searching"* (ACM JEA 2017): https://arxiv.org/abs/1509.05053
-
-### 4. Learned Index (PGM-Index / RadixSpline) for Large Static Ordered Scalar Maps
-- **Targets:** Large `FzOrderedMap<K, V>` / `FzScalarMap<K, V>` where `K: Scalar` and `N >= 10_000`
-- **Idea:** Fit a tiny piecewise-linear approximation (PGM-index or RadixSpline) over the sorted scalar keys at build time with bounded error `±ε` (e.g. `ε = 16`). A lookup evaluates 1–2 linear models (1 multiply-add) to jump directly to `[pred - ε, pred + ε]` and finishes with a tiny branchless search inside 1–2 cache lines — replacing `O(log N)` pointer/cache hops with `O(1)` arithmetic + 1 cache line.
-- **Trade-offs:** Only pays off on large ordered numeric datasets (10k–10M+ keys) and requires `Scalar` (numeric) keys rather than arbitrary `Ord`.
-- **References:**
-  - Paolo Ferragina & Giorgio Vinciguerra, *"The PGM-index: a fully-dynamic compressed learned index with provable worst-case bounds"* (PVLDB 2020): https://arxiv.org/abs/1910.06169
-  - Andreas Kipf et al., *"RadixSpline: A Single-Pass Learned Index"* (aiDM@SIGMOD 2020): https://arxiv.org/abs/2004.14541
-  - Ryan Marcus et al., *"Benchmarking Learned Indexes (SOSD)"* (PVLDB 2020): https://arxiv.org/abs/2006.12804
