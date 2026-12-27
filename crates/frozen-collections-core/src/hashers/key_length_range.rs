@@ -1,7 +1,7 @@
 //! Implementation of the key length range hasher adapter.
 
 use crate::traits::{Hasher, KeyEq, StrBytesHasher};
-use crate::utils::ranged_eq;
+use crate::utils::{are_same_string_type, ranged_eq};
 use core::borrow::Borrow;
 use equivalent::Equivalent;
 
@@ -57,15 +57,22 @@ where
     }
 }
 
-// Any type can be used for lookups, so we need to respect how it chooses to compare itself with the stored keys.
+// Any type can be used for lookups, so we need to respect how it chooses to compare itself with the stored keys, unless we know
+// that it only compares text.
 impl<Q, K, const MIN: usize, const MAX: usize, H> KeyEq<Q, K> for KeyLengthRange<MIN, MAX, H>
 where
-    Q: Equivalent<K>,
+    Q: AsRef<str> + Equivalent<K>,
+    K: Borrow<str>,
     H: Hasher<Q>,
 {
     #[inline]
     fn key_eq(&self, lookup: &Q, stored: &K) -> bool {
-        lookup.equivalent(stored)
+        // #[gamma::skip(cond.always_false, tag = "equivalent", reason = "Both comparisons give the same result for these types, one is just faster")]
+        if are_same_string_type::<Q, K>() {
+            ranged_eq::<MIN, MAX>(lookup.as_ref().as_bytes(), stored.borrow().as_bytes())
+        } else {
+            lookup.equivalent(stored)
+        }
     }
 }
 
