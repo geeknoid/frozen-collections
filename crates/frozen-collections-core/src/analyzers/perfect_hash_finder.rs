@@ -26,6 +26,8 @@ pub(crate) struct Effort {
 
 impl Effort {
     /// For use when compiling.
+    ///
+    /// According to the `emitter` benchmark, this adds less than half a millisecond for 256 strings when the search fails.
     #[cfg(any(feature = "emit", feature = "macros", test))]
     pub(crate) const COMPILE_TIME: Self = Self {
         max_hashes: 1 << 18,

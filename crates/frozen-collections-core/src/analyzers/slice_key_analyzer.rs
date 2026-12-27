@@ -1,9 +1,8 @@
 //! Implementation of slice key analyzer.
 
 use core::cmp::{max, min};
-use core::hash::{BuildHasher, Hash};
+use core::hash::BuildHasher;
 use core::ops::Range;
-use hashbrown::HashMap as HashbrownMap;
 use hashbrown::HashSet as HashbrownSet;
 
 #[cfg(not(feature = "std"))]
@@ -40,12 +39,11 @@ pub(crate) enum SliceKeyAnalysisResult {
 ///
 /// We also analyze the length of the input slices. If the lengths of the slices are sufficiently unique,
 /// we can totally skip hashing and just use their lengths as hash codes.
-pub(crate) fn analyze_slice_keys<'a, K, BH>(keys: impl Iterator<Item = &'a [K]>, bh: &BH) -> SliceKeyAnalysisResult
+pub(crate) fn analyze_slice_keys<'a, BH>(keys: impl Iterator<Item = &'a [u8]>, bh: &BH) -> SliceKeyAnalysisResult
 where
-    K: Hash + Eq + 'a,
     BH: BuildHasher,
 {
-    let keys: Vec<&[K]> = keys.collect();
+    let keys: Vec<&[u8]> = keys.collect();
 
     // first, see if we can just use slice lengths as hash codes
     let result = analyze_lengths(&keys);
@@ -59,28 +57,25 @@ where
 }
 
 /// Look for the shortest subslice which is different for every key.
-pub(crate) fn find_unique_subslices<K, BH>(keys: &[&[K]], bh: &BH) -> SliceKeyAnalysisResult
+pub(crate) fn find_unique_subslices<BH>(keys: &[&[u8]], bh: &BH) -> SliceKeyAnalysisResult
 where
-    K: Hash + Eq,
     BH: BuildHasher,
 {
     analyze_subslices(keys, bh, 0)
 }
 
 /// See if we can use slice lengths instead of hashing
-fn analyze_lengths<T>(keys: &[&[T]]) -> SliceKeyAnalysisResult {
-    let max_identical = keys.len() / ACCEPTABLE_DUPLICATE_RATIO;
-    let mut lengths = HashbrownMap::<usize, usize>::new();
+fn analyze_lengths(keys: &[&[u8]]) -> SliceKeyAnalysisResult {
+    // all keys count, since many lengths which are each shared by a few keys are as bad as a single one shared by many
+    let mut acceptable_duplicates = (keys.len() / ACCEPTABLE_DUPLICATE_RATIO).saturating_sub(1);
+    let mut lengths = HashbrownSet::<usize>::new();
     for s in keys {
-        let v = lengths.get_mut(&s.len());
-        if let Some(count) = v {
-            if *count >= max_identical {
+        if !lengths.insert(s.len()) {
+            if acceptable_duplicates == 0 {
                 return SliceKeyAnalysisResult::General;
             }
 
-            *count += 1;
-        } else {
-            _ = lengths.insert(s.len(), 1);
+            acceptable_duplicates -= 1;
         }
     }
 
@@ -88,14 +83,14 @@ fn analyze_lengths<T>(keys: &[&[T]]) -> SliceKeyAnalysisResult {
 }
 
 /// See if we can use subslices to reduce the time spent hashing
-fn analyze_subslices<T, BH>(keys: &[&[T]], bh: &BH, acceptable_hash_collisions: usize) -> SliceKeyAnalysisResult
+fn analyze_subslices<BH>(keys: &[&[u8]], bh: &BH, acceptable_hash_collisions: usize) -> SliceKeyAnalysisResult
 where
-    T: Hash + Eq,
     BH: BuildHasher,
 {
     // constrain the amount of work we do in this code
     const MAX_SUBSLICE_LENGTH_LIMIT: usize = 16;
     const MAX_OFFSET_PROBES: usize = 64;
+    const WORD_LENGTHS: [usize; 2] = [4, 8];
 
     // #[gamma::skip(cond.always_false, tag = "equivalent", reason = "When keys is empty, prefix_len and suffix_len remain usize::MAX > min_len - subslice_len, so no inner loop executes and General is returned")]
     if keys.is_empty() {
@@ -140,6 +135,36 @@ where
         }
     }
 
+    // Tries the first and the last few items that aren't the same for all keys, using lengths which are fast to hash.
+    let find_word = || {
+        let mut set = HashbrownSet::with_capacity(keys.len());
+        WORD_LENGTHS.into_iter().filter(|len| *len <= min_len).find_map(|len| {
+            let mut is_good = |index, left_justified| {
+                index <= min_len - len && is_sufficiently_unique(keys, index, len, left_justified, &mut set, acceptable_hash_collisions, bh)
+            };
+
+            if len == max_len {
+                // this is all there is
+                Some(SliceKeyAnalysisResult::General)
+            } else if is_good(prefix_len, true) {
+                Some(SliceKeyAnalysisResult::LeftHandSubslice(prefix_len..prefix_len + len))
+            } else if is_good(suffix_len, false) {
+                Some(SliceKeyAnalysisResult::RightHandSubslice(suffix_len..suffix_len + len))
+            } else {
+                None
+            }
+        })
+    };
+
+    let mut subslice_len = min_useful_len(keys.len() - acceptable_hash_collisions);
+
+    // Shorter subslices are only faster to hash when a single item is enough. In all other cases, looking for them first is a waste
+    // of time. Long keys would even use up all the probes this way.
+    let words_first = subslice_len > 1;
+    if words_first && let Some(result) = find_word() {
+        return result;
+    }
+
     // this set is reused for each call to is_sufficiently_unique
     let mut set = HashbrownSet::with_capacity(keys.len());
 
@@ -154,14 +179,13 @@ where
         max_limit,
     );
 
-    let mut subslice_len = 1;
-    while subslice_len <= max_subslice_len {
+    'probing: while subslice_len <= max_subslice_len {
         // For each index, get a uniqueness factor for the left-justified subslices.
         // If any is above our threshold, we're done.
         let mut subslice_index = prefix_len;
         while subslice_index <= min_len - subslice_len {
             if remaining_probes == 0 {
-                return SliceKeyAnalysisResult::General;
+                break 'probing;
             }
             remaining_probes -= 1;
 
@@ -187,7 +211,7 @@ where
             subslice_index = suffix_len;
             while subslice_index <= min_len - subslice_len {
                 if remaining_probes == 0 {
-                    return SliceKeyAnalysisResult::General;
+                    break 'probing;
                 }
                 remaining_probes -= 1;
 
@@ -203,8 +227,17 @@ where
         subslice_len += 1;
     }
 
-    // could not find a subslice that was good enough.
+    if !words_first && let Some(result) = find_word() {
+        return result;
+    }
+
     SliceKeyAnalysisResult::General
+}
+
+/// Returns the length from which on there are enough different subslices to tell apart the given number of keys.
+fn min_useful_len(num_keys: usize) -> usize {
+    let needed_bits = num_keys.next_power_of_two().trailing_zeros();
+    needed_bits.div_ceil(u8::BITS).max(1) as usize
 }
 
 fn extend_to_word_len(range: Range<usize>, min_len: usize) -> Range<usize> {
@@ -220,8 +253,8 @@ fn extend_to_word_len(range: Range<usize>, min_len: usize) -> Range<usize> {
     (range.start - extend_left)..(range.end + extend_right)
 }
 
-fn is_sufficiently_unique<T, BH>(
-    keys: &[&[T]],
+fn is_sufficiently_unique<BH>(
+    keys: &[&[u8]],
     subslice_index: usize,
     subslice_len: usize,
     left_justified: bool,
@@ -230,7 +263,6 @@ fn is_sufficiently_unique<T, BH>(
     bh: &BH,
 ) -> bool
 where
-    T: Hash,
     BH: BuildHasher,
 {
     set.clear();
@@ -518,6 +550,11 @@ mod tests {
         sixty_owned.push(alloc::vec![b'c'; 1]);
         let sixty: Vec<&[u8]> = sixty_owned.iter().map(Vec::as_slice).collect();
         assert_eq!(analyze_lengths(&sixty), SliceKeyAnalysisResult::Length);
+
+        // 60 keys where 3 lengths are used twice: this is one too many, even though no length is used a lot
+        let mut pairs: Vec<&[u8]> = sixty_owned[..57].iter().map(Vec::as_slice).collect();
+        pairs.extend([&b"xx"[..], b"xxx", b"xxxx"]);
+        assert_eq!(analyze_lengths(&pairs), SliceKeyAnalysisResult::General);
     }
 
     #[test]
@@ -633,7 +670,7 @@ mod tests {
             SliceKeyAnalysisResult::RightHandSubslice(30..31)
         );
 
-        // Right-hand unique byte past probe budget (66th probe > 64): must return General
+        // Right-hand unique byte past probe budget (66th probe > 64): must fall back to a longer range
         let mut right_over_budget: Vec<Vec<u8>> = Vec::new();
         for i in 0..4u8 {
             let len = 35 + usize::from(i / 2);
@@ -645,7 +682,7 @@ mod tests {
         }
         assert_eq!(
             analyze_slice_keys(right_over_budget.iter().map(Vec::as_slice), &bh),
-            SliceKeyAnalysisResult::General
+            SliceKeyAnalysisResult::LeftHandSubslice(0..8)
         );
     }
 
@@ -837,5 +874,92 @@ mod tests {
 
         assert_eq!(find_byte_positions(&keys).map(|(p, c, _)| (p, c)), Some(([0, 0, 0, 0], 1)));
         assert_eq!(find_byte_positions_with(&keys, 0), Some(([0, 1, 0, 0], 2)));
+    }
+
+    #[test]
+    fn min_useful_len_cases() {
+        for (num_keys, expected) in [(0, 1), (1, 1), (2, 1), (256, 1), (257, 2), (65_536, 2), (65_537, 3)] {
+            assert_eq!(min_useful_len(num_keys), expected, "{num_keys} keys");
+        }
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
+    fn long_keys_use_longer_subslices() {
+        fn letters(state: &mut u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    *state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+                    b'a' + ((*state >> 33) % 26) as u8
+                })
+                .collect()
+        }
+
+        fn padding(i: usize, len: usize) -> &'static [u8] {
+            &[[b'a'; 80], [b'b'; 80]][i % 2][..len]
+        }
+
+        let bh = RandomState::default();
+        let mut state = 1;
+
+        // no 2-letter subslice will do, and there are too many of them to get to longer ones
+        let keys: Vec<Vec<u8>> = (0..1000).map(|_| letters(&mut state, 80)).collect();
+        assert_eq!(
+            analyze_slice_keys(keys.iter().map(Vec::as_slice), &bh),
+            SliceKeyAnalysisResult::LeftHandSubslice(0..4)
+        );
+
+        // all keys start with the same letters, and 4 more aren't enough
+        let keys: Vec<Vec<u8>> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, key)| [b"start", padding(i, 4), key, padding(i, 4)].concat())
+            .collect();
+        assert_eq!(
+            analyze_slice_keys(keys.iter().map(Vec::as_slice), &bh),
+            SliceKeyAnalysisResult::LeftHandSubslice(5..13)
+        );
+
+        // only the ends are different
+        let keys: Vec<Vec<u8>> = (0..1000)
+            .map(|i| [padding(i, 80), &b"xy"[..i % 2], &letters(&mut state, 8), b"end"].concat())
+            .collect();
+        assert_eq!(
+            analyze_slice_keys(keys.iter().map(Vec::as_slice), &bh),
+            SliceKeyAnalysisResult::RightHandSubslice(3..7)
+        );
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
+    fn prefers_words_when_one_byte_is_not_enough() {
+        fn check(num: u16, expected: &SliceKeyAnalysisResult, make: impl Fn(u16) -> Vec<u8>) {
+            let keys: Vec<Vec<u8>> = (0..num).map(make).collect();
+            let analysis = analyze_slice_keys(keys.iter().map(Vec::as_slice), &RandomState::default());
+            assert_eq!(&analysis, expected);
+        }
+
+        // a few keys which start with the same byte are fine
+        check(260, &SliceKeyAnalysisResult::LeftHandSubslice(0..1), |i| {
+            [&i.to_le_bytes()[..], b"------"].concat()
+        });
+
+        // 2 bytes would do, but hashing 4 is just as fast
+        check(1000, &SliceKeyAnalysisResult::LeftHandSubslice(0..4), |i| {
+            [&i.to_le_bytes()[..], b"------"].concat()
+        });
+
+        // this also works when the shortest keys have just 4 bytes
+        check(1000, &SliceKeyAnalysisResult::LeftHandSubslice(0..4), |i| {
+            [&i.to_le_bytes()[..], &b"---"[..2 + usize::from(i % 2)]].concat()
+        });
+
+        // there's no point in picking a range when it's the whole key
+        check(1000, &SliceKeyAnalysisResult::General, |i| [i.to_le_bytes(), *b"--"].concat());
+
+        // the first 4 bytes aren't enough, but the last ones are
+        check(1000, &SliceKeyAnalysisResult::RightHandSubslice(0..4), |i| {
+            alloc::format!("{}{i:04x}", if i % 2 == 0 { "" } else { "-" }).into_bytes()
+        });
     }
 }

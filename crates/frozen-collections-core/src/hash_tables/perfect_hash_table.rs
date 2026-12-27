@@ -217,7 +217,8 @@ impl InlineLayout {
 
 /// The most keys for which [`find_inline_layout`] looks for a perfect hash table.
 ///
-/// Without additional slots, it gets ever harder to place the last few keys.
+/// Without additional slots, it gets ever harder to place the last few keys. Up to this limit, the search hardly matters: according
+/// to the `emitter` benchmark, it adds well under a millisecond to the nearly 20 it takes to generate a collection of 10,000 strings.
 #[cfg(any(feature = "emit", feature = "macros"))]
 pub(crate) const MAX_INLINE_LAYOUT_KEYS: usize = 10_000;
 
@@ -226,6 +227,7 @@ pub(crate) const MAX_INLINE_LAYOUT_KEYS: usize = 10_000;
 /// The `hash` function produces the hash code of the key at the given index, for the given seed.
 #[cfg(any(feature = "emit", feature = "macros"))]
 pub(crate) fn find_inline_layout(num_keys: usize, first_seed: u64, hash: impl Fn(u64, usize) -> u64) -> Option<InlineLayout> {
+    // the first one usually works, so this only matters for unusual keys
     const MAX_SEEDS: u64 = 8;
 
     if num_keys == 0 || num_keys > MAX_INLINE_LAYOUT_KEYS {

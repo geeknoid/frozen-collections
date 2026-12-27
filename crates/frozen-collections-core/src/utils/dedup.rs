@@ -35,6 +35,7 @@ impl<T> DeduppedVec<T> {
         Self { inner: entries }
     }
 
+    #[cfg(any(feature = "emit", feature = "macros", test))]
     pub(crate) fn using_cmp(entries: Vec<T>, cmp: impl Fn(&T, &T) -> Ordering) -> Self {
         let v = SortedAndDeduppedVec::new(entries, cmp);
         Self { inner: v.inner }

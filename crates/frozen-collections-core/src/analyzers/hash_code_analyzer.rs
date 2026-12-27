@@ -15,17 +15,29 @@ pub(crate) struct HashCodeAnalysisResult {
     pub(crate) num_hash_collisions: usize,
 }
 
+// thresholds to categorize input sizes
+const MEDIUM_INPUT_SIZE_THRESHOLD: usize = 128;
+const LARGE_INPUT_SIZE_THRESHOLD: usize = 1000;
+
+/// What is a satisfactory rate of hash collisions?
+const ACCEPTABLE_COLLISION_PERCENTAGE: usize = 5;
+
+/// Returns the table size that [`analyze_hash_codes`] picks for hash codes which are as good as random.
+///
+/// Random hash codes have too many collisions in a table of any size that we consider, so the smallest one always wins,
+/// and there's no need to try them. Returns `None` for few enough keys that trying is worthwhile.
+pub(crate) const fn num_slots_for_random_hash_codes(num_hash_codes: usize) -> Option<usize> {
+    if num_hash_codes < MEDIUM_INPUT_SIZE_THRESHOLD {
+        None
+    } else {
+        Some((num_hash_codes - num_hash_codes * ACCEPTABLE_COLLISION_PERCENTAGE / 100).next_power_of_two())
+    }
+}
+
 /// Look for an "optimal" hash table size for a given set of hash codes.
 pub(crate) fn analyze_hash_codes(hash_codes: impl Iterator<Item = u64>) -> HashCodeAnalysisResult {
-    // What is a satisfactory rate of hash collisions?
-    const ACCEPTABLE_COLLISION_PERCENTAGE: usize = 5;
-
     // By how much do we shrink the acceptable # collisions per iteration?
     const ACCEPTABLE_COLLISION_PERCENTAGE_OF_REDUCTION: usize = 20;
-
-    // thresholds to categorize input sizes
-    const MEDIUM_INPUT_SIZE_THRESHOLD: usize = 128;
-    const LARGE_INPUT_SIZE_THRESHOLD: usize = 1000;
 
     // the amount by which the table can be larger than the input
     const MAX_SMALL_INPUT_MULTIPLIER: usize = 10;
@@ -301,5 +313,23 @@ mod tests {
         let r = analyze_hash_codes(make_codes(1980).into_iter());
         assert_eq!(r.num_hash_slots, 8192);
         assert_eq!(r.num_hash_collisions, 0);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
+    fn random_hash_codes_get_the_same_size_without_a_search() {
+        assert_eq!(num_slots_for_random_hash_codes(127), None);
+
+        let mut state = 1_u64;
+        for num in [128, 134, 135, 269, 270, 999, 1000, 1077, 1078, 5000, 20_000] {
+            let hash_codes: Vec<u64> = (0..num)
+                .map(|_| {
+                    state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+                    state >> 20
+                })
+                .collect();
+            let expected = analyze_hash_codes(hash_codes.into_iter()).num_hash_slots;
+            assert_eq!(num_slots_for_random_hash_codes(num), Some(expected), "{num} hash codes");
+        }
     }
 }

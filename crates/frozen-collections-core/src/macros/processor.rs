@@ -757,12 +757,15 @@ mod tests {
             )
             .unwrap()
             .to_string();
+            // the indices of `isize` depend on the target
+            let implementation = if ty_str == "isize" {
+                "InlineScanMap"
+            } else {
+                "InlineDenseScalarLookupMap"
+            };
             let expected_entry = if ty_str.starts_with('i') { "(- 1 , 7)" } else { "(1 , 7)" };
             assert!(
-                tokens.contains("InlineDenseScalarLookupMap")
-                    && tokens.contains(expected)
-                    && tokens.contains(expected_entry)
-                    && !tokens.contains("1i32"),
+                tokens.contains(implementation) && tokens.contains(expected) && tokens.contains(expected_entry) && !tokens.contains("1i32"),
                 "{ty_str}: {tokens}"
             );
         }

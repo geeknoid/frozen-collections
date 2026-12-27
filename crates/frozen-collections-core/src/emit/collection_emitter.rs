@@ -8,11 +8,11 @@ use crate::analyzers::{
 use crate::analyzers::{StringKeyType, analyze_string_key_type};
 use crate::emit::collection_entry::CollectionEntry;
 use crate::emit::generator::{Generator, Output, PerfectLayout};
-use crate::hash_tables::{InlineLayout, MAX_INLINE_LAYOUT_KEYS, find_inline_layout};
+use crate::hash_tables::{HashTable, InlineLayout, MAX_INLINE_LAYOUT_KEYS, find_inline_layout};
 use crate::hashers::{
     BridgeHasher, BytesHasher, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher, StableState, hash_byte_slice,
 };
-use crate::traits::{Hasher, Scalar};
+use crate::traits::{Hasher, LargeCollection, Scalar};
 use crate::utils::{DeduppedVec, RangedEq, SortedAndDeduppedVec};
 use proc_macro2::{Literal, TokenStream};
 use quote::{ToTokens, format_ident, quote};
@@ -240,16 +240,6 @@ impl CollectionEmitter {
         self
     }
 
-    #[cfg(test)]
-    const fn get_seed() -> u64 {
-        0x_dead_beef
-    }
-
-    #[cfg(not(test))]
-    const fn get_seed() -> u64 {
-        const_random::const_random!(u64)
-    }
-
     /// Emits a frozen hash collection.
     ///
     /// If the emitter's value type has been set, this emits a map. Otherwise, it emits a set.
@@ -268,7 +258,7 @@ impl CollectionEmitter {
     {
         self.clean_values(&mut entries);
 
-        let seed = Self::get_seed();
+        let seed = SEED;
         // #[gamma::skip(expr.increment, tag = "equivalent", reason = "any seed is fine to find duplicates")]
         // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "any seed is fine to find duplicates")]
         let hasher = BridgeHasher::new(StableState::with_seed(seed));
@@ -346,7 +336,12 @@ impl CollectionEmitter {
 
         let entries = SortedAndDeduppedVec::new(entries, |x, y| x.key.cmp(&y.key));
 
-        let analysis = analyze_scalar_keys(entries.iter().map(|x| x.key));
+        // Tables indexed by key contain the bounds of the indices, which must be the same on the host and on the target.
+        let analysis = if K::TARGET_DEPENDENT_INDEX {
+            ScalarKeyAnalysisResult::General
+        } else {
+            analyze_scalar_keys(entries.iter().map(|x| x.key))
+        };
 
         let mut generator = self.preflight(entries.len())?;
         let output = match analysis {
@@ -481,7 +476,7 @@ impl CollectionEmitter {
                 seed,
                 num_hash_slots,
                 layout,
-            } = StringHashPlan::new(&key_bytes, Self::get_seed());
+            } = StringHashPlan::new(&key_bytes, SEED);
 
             generator.num_hash_slots = num_hash_slots;
             generator.perfect_layout = layout.map(|layout| PerfectLayout { layout, use_tags: true });
@@ -738,7 +733,16 @@ fn is_string_type(ty: &Type) -> bool {
     }
 }
 
-/// Where to start looking for multipliers for scalar keys, such that the same keys always produce the same code.
+/// Returns whether a hash table would have to look through many keys for a lot of its lookups.
+fn has_clumps(hash_codes: Vec<u64>) -> bool {
+    HashTable::<u64, LargeCollection>::with_num_hash_slots(DeduppedVec::from_unique(hash_codes), |hash_code| *hash_code, None)
+        .is_ok_and(|table| table.has_clumps())
+}
+
+/// Where to start looking for seeds, such that the same keys always produce the same code.
+const SEED: u64 = 0x_dead_beef;
+
+/// Like [`SEED`], for the multipliers of scalar keys.
 const SCALAR_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// How to hash a fixed set of string keys.
@@ -794,23 +798,33 @@ impl StringHashPlan {
             }
         }
 
-        let collides = || {
-            let hash_codes: Vec<u64> = keys
-                .iter()
-                .map(|key| Self::hash(&plan.analysis, plan.positions, plan.seed, key))
-                .collect();
-            has_collisions(&hash_codes, plan.num_hash_slots)
-        };
-
         // #[gamma::skip(logical.and_remove_left, tag = "equivalent", reason = "find_inline_layout checks the number of keys as well, this just avoids needless work")]
         if keys.len() <= MAX_INLINE_LAYOUT_KEYS
-            && collides()
+            && has_collisions(&plan.hash_codes(keys), plan.num_hash_slots)
             && let Some(plan) = Self::find_perfect_layout(keys, seed)
         {
             return plan;
         }
 
+        // This only happens for a lot of keys, or for very unusual ones. Hashing whole keys is slower, but not nearly as slow
+        // as looking through many keys which have the same hash code.
+        if has_clumps(plan.hash_codes(keys)) {
+            plan = Self {
+                analysis: SliceKeyAnalysisResult::General,
+                positions: None,
+                seed,
+                num_hash_slots: None,
+                layout: None,
+            };
+        }
+
         plan
+    }
+
+    fn hash_codes(&self, keys: &[&[u8]]) -> Vec<u64> {
+        keys.iter()
+            .map(|key| Self::hash(&self.analysis, self.positions, self.seed, key))
+            .collect()
     }
 
     /// Hashes a key the way generated code does.
@@ -1271,7 +1285,7 @@ mod tests {
 
         // Verify the hash table layout matches the seed we should end up with
         let keys: Vec<i32> = entries4.iter().map(|x| x.key).collect();
-        let perfect = find_perfect_hash(keys.len(), CollectionEmitter::get_seed(), Effort::COMPILE_TIME, |seed, i| {
+        let perfect = find_perfect_hash(keys.len(), SEED, Effort::COMPILE_TIME, |seed, i| {
             BridgeHasher::new(StableState::with_seed(seed)).hash_one(&keys[i])
         })
         .unwrap();
@@ -1327,7 +1341,7 @@ mod tests {
         let str4 = str_emitter.emit_string_collection(str4_entries.clone()).unwrap().to_string();
         let expected_dedup_str = DeduppedVec::using_cmp(str4_entries, |x, y| x.key.cmp(&y.key));
         let str4_keys: Vec<&[u8]> = expected_dedup_str.iter().map(|x| x.key.as_bytes()).collect();
-        let plan = StringHashPlan::new(&str4_keys, CollectionEmitter::get_seed());
+        let plan = StringHashPlan::new(&str4_keys, SEED);
         let expected_seed = Generator::inject_underscores(plan.seed.to_token_stream());
         let bh = StableState::with_seed(plan.seed);
         let range = 0..1;
@@ -1462,6 +1476,79 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(ok.contains("pub static PUB_SET"), "{ok}");
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
+    fn test_output_is_the_same_in_every_build() {
+        let entries = (0..1000)
+            .map(|i| {
+                let key = format!("key{:x}", i * 7919);
+                let expr = parse_quote!(#key);
+                CollectionEntry::map_entry(key, expr, parse_quote!(#i))
+            })
+            .collect();
+        let code = CollectionEmitter::new(&parse_quote!(&str))
+            .value_type(&parse_quote!(i32))
+            .const_keys(true)
+            .const_values(true)
+            .emit_string_collection(entries)
+            .unwrap()
+            .to_string();
+
+        // Update this after changing the generated code on purpose. It must never depend on the build or on the machine.
+        assert_eq!(hash_byte_slice(&StableState::with_seed(0), code.as_bytes()), 0x1D6F_B60A_23D1_92B8);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
+    fn test_large_string_collections_dont_clump() {
+        // the first 4 characters are different for most keys, but not for 4% of them
+        let keys: Vec<String> = (0..10_200)
+            .map(|i| {
+                if i % 25 == 0 {
+                    format!("same-{i:04x}")
+                } else {
+                    format!("{i:04x}-same")
+                }
+            })
+            .collect();
+        let keys: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
+        let analysis = analyze_slice_keys(keys.iter().copied(), &StableState::with_seed(SEED));
+        assert_eq!(analysis, SliceKeyAnalysisResult::LeftHandSubslice(0..4));
+
+        let plan = StringHashPlan::new(&keys, SEED);
+        assert_eq!(plan.analysis, SliceKeyAnalysisResult::General);
+        assert!(plan.positions.is_none() && plan.num_hash_slots.is_none() && plan.layout.is_none());
+        assert!(!has_clumps(plan.hash_codes(&keys)));
+
+        // there's no reason to give up on the first characters here
+        let mut keys: Vec<&[u8]> = keys.into_iter().filter(|key| !key.starts_with(b"same")).collect();
+        let more: Vec<String> = (20_000..21_000).map(|i| format!("{i:04x}-same")).collect();
+        keys.extend(more.iter().map(String::as_bytes));
+        let plan = StringHashPlan::new(&keys, SEED);
+        assert_eq!(plan.analysis, SliceKeyAnalysisResult::LeftHandSubslice(0..4));
+    }
+
+    #[test]
+    fn test_target_dependent_scalars_dont_use_lookup_tables() {
+        fn emit<K: Scalar + ToTokens>(keys: &[K]) -> String {
+            let entries = keys
+                .iter()
+                .map(|&key| CollectionEntry::set_entry(key, parse_quote!(#key)))
+                .collect();
+            CollectionEmitter::new(&parse_quote!(Key))
+                .emit_scalar_collection(entries)
+                .unwrap()
+                .to_string()
+        }
+
+        assert!(emit(&[1_i32, 2, 3]).contains("InlineDenseScalarLookupSet"));
+        assert!(emit(&[1_isize, 2, 3]).contains("InlineScanSet"));
+
+        assert!(emit(&[1_i32, 2, 3, 4, 5, 6, 7, 9]).contains("InlineSparseScalarLookupSet"));
+        let sparse = emit(&[1_isize, 2, 3, 4, 5, 6, 7, 9]);
+        assert!(sparse.contains(":: ScalarHasher"), "{sparse}");
     }
 
     #[test]
@@ -1605,9 +1692,7 @@ mod tests {
         let emitter = CollectionEmitter::new(&parse_quote!(Key));
         let literal = |value: u64| Generator::inject_underscores(value.to_token_stream()).to_string();
 
-        let (entries, seed) = find(CollectionEmitter::get_seed(), |seed, key| {
-            BridgeHasher::new(StableState::with_seed(seed)).hash_one(&key)
-        });
+        let (entries, seed) = find(SEED, |seed, key| BridgeHasher::new(StableState::with_seed(seed)).hash_one(&key));
         let set = emitter.emit_hash_collection(entries).unwrap().to_string();
         assert!(set.contains("InlinePerfectHashSet") && set.contains(&literal(seed)), "{set}");
 
@@ -1687,7 +1772,7 @@ mod tests {
 
         let dedup_str = DeduppedVec::using_cmp(string_entries, |x, y| x.key.cmp(&y.key));
         let key_bytes: Vec<&[u8]> = dedup_str.iter().map(|x| x.key.as_bytes()).collect();
-        let plan = StringHashPlan::new(&key_bytes, CollectionEmitter::get_seed());
+        let plan = StringHashPlan::new(&key_bytes, SEED);
         let (positions, count, bp_mul) = plan.positions.expect("scattered keys should find 4 byte positions");
         assert_eq!(positions, [1, 3, 5, 7]);
         assert_eq!(count, 4);

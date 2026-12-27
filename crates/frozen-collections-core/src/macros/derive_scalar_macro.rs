@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 ///
 /// # Errors
 ///
-/// Bad things happen to bad input
+/// Fails if the input isn't an enum, or if it's an enum without variants, with variants that have fields, or with explicit discriminants.
 pub fn derive_scalar_macro(args: TokenStream) -> syn::Result<TokenStream> {
     let input: DeriveInput = syn::parse2(args)?;
     let name = &input.ident;

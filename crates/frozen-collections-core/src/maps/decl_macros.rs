@@ -894,7 +894,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
                 let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
-                    // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
+                    // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
                     let entry = unsafe { self.entries.get_unchecked(index_in_entries - 1) };
                     &entry.1
@@ -918,7 +918,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
                 let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
-                    // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
+                    // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
                     let entry = unsafe { self.entries.get_unchecked_mut(index_in_entries - 1) };
                     &mut entry.1
@@ -942,7 +942,7 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
                 #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
                 let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
                 (index_in_entries > 0).then(|| {
-                    // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
+                    // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
                     #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
                     let entry = unsafe { self.entries.get_unchecked(index_in_entries - 1) };
                     (&entry.0, &entry.1)

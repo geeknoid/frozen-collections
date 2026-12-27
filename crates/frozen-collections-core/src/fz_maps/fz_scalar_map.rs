@@ -78,7 +78,7 @@ impl<K, V> FzScalarMap<K, V> {
                 ScalarKeyAnalysisResult::General => {
                     let map = HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map");
                     if map.has_clumps() {
-                        MapTypes::SpreadHash(map.with_other_hasher(SpreadScalarHasher))
+                        MapTypes::SpreadHash(map.with_other_hasher(SpreadScalarHasher::default()))
                     } else {
                         MapTypes::Hash(map)
                     }
@@ -437,5 +437,22 @@ mod hashing_tests {
         // the low bits are all different
         let keys: Vec<u64> = (0..500).map(|i| i * 4097).collect();
         check_implementation(false, &keys);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
+    fn copes_with_hostile_keys() {
+        // the inverse of the last step of SplitMix64
+        let find_key = |x: u64| {
+            let x = (x ^ (x >> 31) ^ (x >> 62)).wrapping_mul(0x3196_42B2_D24D_8EC3);
+            let x = (x ^ (x >> 27) ^ (x >> 54)).wrapping_mul(0x96DE_1B17_3F11_9089);
+            x ^ (x >> 30) ^ (x >> 60)
+        };
+
+        // These all end up in the same slot with a hash function that anyone can compute. They also share their low bits,
+        // such that they don't get used as they are.
+        let keys = (0..).map(|i| find_key(i << 14)).filter(|key| key % 32 == 0).take(10_000);
+        let map = FzScalarMap::new(keys.map(|key| (key, key)).collect());
+        assert!(matches!(map.map_impl, MapTypes::SpreadHash(map) if !map.has_clumps()));
     }
 }

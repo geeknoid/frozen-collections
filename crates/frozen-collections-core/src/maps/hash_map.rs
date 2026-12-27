@@ -94,13 +94,16 @@ where
         self.entries.has_clumps()
     }
 
+    pub(crate) fn into_dedupped(self) -> DeduppedVec<(K, V)> {
+        DeduppedVec::from_unique(self.entries.entries.into_vec())
+    }
+
     /// Creates a map with the same entries, but using another hasher.
     pub(crate) fn with_other_hasher<H2>(self, hasher: H2) -> HashMap<K, V, CM, H2>
     where
         H2: Hasher<K>,
     {
-        let entries = DeduppedVec::from_unique(self.entries.entries.into_vec());
-        HashMap::from_dedupped(entries, hasher).unwrap_or_else(|_| unreachable!("the number of entries didn't change"))
+        HashMap::from_dedupped(self.into_dedupped(), hasher).unwrap_or_else(|_| unreachable!("the number of entries didn't change"))
     }
 
     #[cfg(test)]

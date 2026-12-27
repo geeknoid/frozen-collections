@@ -14,14 +14,13 @@ rust-version.workspace = true
 [features]
 default = ["std", "serde"]
 compact_str = ["dep:compact_str"]
-macros = ["dep:const-random", "dep:syn", "dep:quote", "dep:proc-macro2"]
-emit = ["dep:const-random", "dep:syn", "dep:quote", "dep:proc-macro2", "std"]
+macros = ["dep:syn", "dep:quote", "dep:proc-macro2"]
+emit = ["dep:syn", "dep:quote", "dep:proc-macro2", "std"]
 serde = ["dep:serde", "compact_str?/serde"]
 std = []
 
 [dependencies]
 compact_str = { workspace = true, optional = true }
-const-random = { workspace = true, optional = true }
 equivalent = { workspace = true }
 foldhash = { workspace = true }
 hashbrown = { workspace = true, features = ["default-hasher"] }

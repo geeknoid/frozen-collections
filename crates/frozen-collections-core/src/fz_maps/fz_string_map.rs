@@ -1,7 +1,9 @@
 //! Implementation of fz string map.
 
 use crate::DefaultBuildHasher;
-use crate::analyzers::{Effort, SliceKeyAnalysisResult, analyze_slice_keys, find_perfect_hash, find_unique_subslices};
+use crate::analyzers::{
+    Effort, SliceKeyAnalysisResult, analyze_slice_keys, find_perfect_hash, find_unique_subslices, num_slots_for_random_hash_codes,
+};
 use crate::hashers::{BytesHasher, LeftRangeHasher, LengthHasher, RemixedHasher, RightRangeHasher, remix};
 use crate::maps::HashMap;
 use crate::maps::decl_macros::{
@@ -99,9 +101,26 @@ const fn magnitude_for_len(len: usize) -> Magnitude {
     }
 }
 
+/// Keeps the last entry for each key.
+fn remove_duplicates<K, V>(entries: Vec<(K, V)>) -> DeduppedVec<(K, V)>
+where
+    K: AsRef<str>,
+{
+    // sorted keys are common, and it's cheap to find out
+    // #[gamma::skip(cond.always_false, tag = "equivalent", reason = "this just avoids needless work")]
+    // #[gamma::skip(relational.lt_to_gt, tag = "equivalent", reason = "there are no duplicates in strictly descending order either")]
+    if entries.is_sorted_by(|x, y| x.0.as_ref() < y.0.as_ref()) {
+        return DeduppedVec::from_unique(entries);
+    }
+
+    // This takes forever with a hasher of poor quality, so don't use the one we got from the caller.
+    let bh = DefaultBuildHasher::default();
+    DeduppedVec::using_hash(entries, |x| bh.hash_one(x.0.as_ref()), |x, y| x.0.as_ref() == y.0.as_ref())
+}
+
 fn make_map<K, V, BH>(entries: DeduppedVec<(K, V)>, analysis: SliceKeyAnalysisResult, bh: BH) -> MapTypes<K, V, BH>
 where
-    BH: BuildHasher,
+    BH: BuildHasher + Clone,
     K: AsRef<str> + Hash + Len,
 {
     let (analysis, magnitude) = match (analysis, magnitude_for_len(entries.len())) {
@@ -114,7 +133,17 @@ where
         (analysis, magnitude) => (analysis, magnitude),
     };
 
-    make_map_with_magnitude(entries, analysis, magnitude, bh)
+    let is_whole_key = analysis == SliceKeyAnalysisResult::General;
+    let map = make_map_with_magnitude(entries, analysis, magnitude, bh.clone());
+    // #[gamma::skip(logical.or_remove_left, tag = "equivalent", reason = "this just avoids creating the same map again")]
+    if is_whole_key || !match_map_types!(&map, m => m.has_clumps()) {
+        return map;
+    }
+
+    // Too many keys only differ in ways that the hasher ignores. Hashing whole keys is slower, but not nearly as slow as looking
+    // through many keys for each lookup.
+    let entries = match_map_types!(map, m => m.into_dedupped());
+    make_map_with_magnitude(entries, SliceKeyAnalysisResult::General, magnitude, bh)
 }
 
 fn make_map_with_magnitude<K, V, BH>(
@@ -129,12 +158,8 @@ where
 {
     match (analysis, magnitude) {
         (SliceKeyAnalysisResult::General, Magnitude::Small) => MapTypes::BridgeSmall(make_small_map(entries, BytesHasher::new(bh))),
-        (SliceKeyAnalysisResult::General, Magnitude::Medium) => {
-            MapTypes::BridgeMedium(HashMap::from_dedupped(entries, BytesHasher::new(bh)).expect("failed to create hash map"))
-        }
-        (SliceKeyAnalysisResult::General, Magnitude::Large) => {
-            MapTypes::BridgeLarge(HashMap::from_dedupped(entries, BytesHasher::new(bh)).expect("failed to create hash map"))
-        }
+        (SliceKeyAnalysisResult::General, Magnitude::Medium) => MapTypes::BridgeMedium(make_large_map(entries, BytesHasher::new(bh))),
+        (SliceKeyAnalysisResult::General, Magnitude::Large) => MapTypes::BridgeLarge(make_large_map(entries, BytesHasher::new(bh))),
         (SliceKeyAnalysisResult::Length, Magnitude::Small) => {
             MapTypes::LengthSmall(HashMap::from_dedupped(entries, LengthHasher).expect("failed to create hash map"))
         }
@@ -148,19 +173,19 @@ where
             MapTypes::LeftRangeSmall(make_small_map(entries, LeftRangeHasher::new(bh, range)))
         }
         (SliceKeyAnalysisResult::LeftHandSubslice(range), Magnitude::Medium) => {
-            MapTypes::LeftRangeMedium(HashMap::from_dedupped(entries, LeftRangeHasher::new(bh, range)).expect("failed to create hash map"))
+            MapTypes::LeftRangeMedium(make_large_map(entries, LeftRangeHasher::new(bh, range)))
         }
         (SliceKeyAnalysisResult::LeftHandSubslice(range), Magnitude::Large) => {
-            MapTypes::LeftRangeLarge(HashMap::from_dedupped(entries, LeftRangeHasher::new(bh, range)).expect("failed to create hash map"))
+            MapTypes::LeftRangeLarge(make_large_map(entries, LeftRangeHasher::new(bh, range)))
         }
         (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Small) => {
             MapTypes::RightRangeSmall(make_small_map(entries, RightRangeHasher::new(bh, range)))
         }
-        (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Medium) => MapTypes::RightRangeMedium(
-            HashMap::from_dedupped(entries, RightRangeHasher::new(bh, range)).expect("failed to create hash map"),
-        ),
+        (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Medium) => {
+            MapTypes::RightRangeMedium(make_large_map(entries, RightRangeHasher::new(bh, range)))
+        }
         (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Large) => {
-            MapTypes::RightRangeLarge(HashMap::from_dedupped(entries, RightRangeHasher::new(bh, range)).expect("failed to create hash map"))
+            MapTypes::RightRangeLarge(make_large_map(entries, RightRangeHasher::new(bh, range)))
         }
     }
 }
@@ -184,6 +209,16 @@ where
         SliceKeyAnalysisResult::General if keys.iter().any(|k| k.len() > MAX_WHOLE_KEY_LEN) => analysis,
         unique => unique,
     }
+}
+
+/// Creates a map using a hasher whose hash codes are as good as random.
+fn make_large_map<K, V, CM, H>(entries: DeduppedVec<(K, V)>, hasher: H) -> HashMap<K, V, CM, H>
+where
+    CM: CollectionMagnitude,
+    H: Hasher<K>,
+{
+    let num_hash_slots = num_slots_for_random_hash_codes(entries.len());
+    HashMap::from_dedupped_with_num_hash_slots(entries, hasher, num_hash_slots).expect("failed to create hash map")
 }
 
 /// Creates a small hash map, trying to avoid any collisions.
@@ -237,7 +272,7 @@ impl<'a, V, BH> FzStringMap<&'a str, V, BH> {
     where
         BH: BuildHasher + Clone + Send + Sync + 'static,
     {
-        let entries = DeduppedVec::using_cmp(entries, |x, y| x.0.cmp(y.0));
+        let entries = remove_duplicates(entries);
 
         let analysis = analyze_slice_keys(entries.iter().map(|x| x.0.as_bytes()), &bh);
 
@@ -272,7 +307,7 @@ impl<V, BH> FzStringMap<Box<str>, V, BH> {
     where
         BH: BuildHasher + Clone + Send + Sync + 'static,
     {
-        let entries = DeduppedVec::using_cmp(entries, |x, y| x.0.cmp(&y.0));
+        let entries = remove_duplicates(entries);
         let analysis = analyze_slice_keys(entries.iter().map(|x| x.0.as_bytes()), &bh);
 
         Self {
@@ -317,7 +352,7 @@ impl<V, BH> FzStringMap<CompactString, V, BH> {
     where
         BH: BuildHasher + Clone + Send + Sync + 'static,
     {
-        let entries = DeduppedVec::using_cmp(entries, |x, y| x.0.cmp(&y.0));
+        let entries = remove_duplicates(entries);
         let analysis = analyze_slice_keys(entries.iter().map(|x| x.0.as_bytes()), &bh);
 
         Self {
@@ -1044,5 +1079,52 @@ mod tests {
         let mut keys = make(31);
         keys.push(format!("z{}", "-".repeat(64)));
         check_implementation(("left small", true), &keys);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and other tests cover the same lookups")]
+    fn falls_back_to_hashing_whole_keys() {
+        // 4% of the keys start the same, which is few enough that the analysis picks these characters
+        let shared_start = |num: usize| -> Vec<String> {
+            (0..num)
+                .map(|i| {
+                    if i % 25 == 0 {
+                        format!("same-{i:04x}")
+                    } else {
+                        format!("{i:04x}-same")
+                    }
+                })
+                .collect()
+        };
+        let varied_lengths = |num: usize| -> Vec<String> { (0..num).map(|i| format!("{i:04x}{}", "-".repeat(i % 30))).collect() };
+
+        for num in [1000, 10_200, 65_536] {
+            for keys in [shared_start(num), varied_lengths(num)] {
+                let map = FzStringMap::with_hasher(
+                    keys.iter().enumerate().map(|(i, k)| (k, i)).collect(),
+                    foldhash::fast::FixedState::with_seed(1),
+                );
+                assert!(!match_map_types!(&map.map_impl, m => m.has_clumps()), "{num} keys like {}", keys[1]);
+                assert_eq!(map.len(), num);
+                for (i, key) in keys.iter().enumerate() {
+                    assert_eq!(map.get(key), Some(&i));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn last_duplicate_wins() {
+        let unsorted = vec![("a", 1), ("b", 2), ("a", 3), ("c", 4), ("a", 5)];
+        let sorted = vec![("a", 1), ("a", 5), ("b", 2), ("c", 4)];
+        for entries in [unsorted, sorted] {
+            let map = FzStringMap::new(entries.clone());
+            assert_eq!(["a", "b", "c"].map(|k| map.get(k)), [Some(&5), Some(&2), Some(&4)]);
+            assert_eq!(map.len(), 3);
+
+            let map = FzStringMap::new_for_str(entries);
+            assert_eq!(["a", "b", "c"].map(|k| map.get(k)), [Some(&5), Some(&2), Some(&4)]);
+            assert_eq!(map.len(), 3);
+        }
     }
 }

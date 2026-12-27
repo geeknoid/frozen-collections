@@ -30,7 +30,8 @@ impl MacroOptions {
     ///
     /// # Errors
     ///
-    /// Bad things happen to bad input
+    /// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+    /// which can't be used as a key, or if numeric literals have different types.
     pub fn fz_hash_map(self, args: TokenStream) -> syn::Result<TokenStream> {
         fz_map_macro(args, MacroKind::Hashed, self)
     }
@@ -39,7 +40,8 @@ impl MacroOptions {
     ///
     /// # Errors
     ///
-    /// Bad things happen to bad input
+    /// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+    /// which can't be used as a key, or if numeric literals have different types.
     pub fn fz_ordered_map(self, args: TokenStream) -> syn::Result<TokenStream> {
         fz_map_macro(args, MacroKind::Ordered, self)
     }
@@ -48,7 +50,8 @@ impl MacroOptions {
     ///
     /// # Errors
     ///
-    /// Bad things happen to bad input
+    /// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+    /// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
     pub fn fz_string_map(self, args: TokenStream) -> syn::Result<TokenStream> {
         fz_map_macro(args, MacroKind::String, self)
     }
@@ -57,7 +60,8 @@ impl MacroOptions {
     ///
     /// # Errors
     ///
-    /// Bad things happen to bad input
+    /// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+    /// which can't be used as a key, or if numeric literals have different types.
     pub fn fz_hash_set(self, args: TokenStream) -> syn::Result<TokenStream> {
         fz_set_macro(args, MacroKind::Hashed, self)
     }
@@ -66,7 +70,8 @@ impl MacroOptions {
     ///
     /// # Errors
     ///
-    /// Bad things happen to bad input
+    /// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+    /// which can't be used as a key, or if numeric literals have different types.
     pub fn fz_ordered_set(self, args: TokenStream) -> syn::Result<TokenStream> {
         fz_set_macro(args, MacroKind::Ordered, self)
     }
@@ -75,7 +80,8 @@ impl MacroOptions {
     ///
     /// # Errors
     ///
-    /// Bad things happen to bad input
+    /// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+    /// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
     pub fn fz_string_set(self, args: TokenStream) -> syn::Result<TokenStream> {
         fz_set_macro(args, MacroKind::String, self)
     }
@@ -85,7 +91,8 @@ impl MacroOptions {
 ///
 /// # Errors
 ///
-/// Bad things happen to bad input
+/// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+/// which can't be used as a key, or if numeric literals have different types.
 pub fn fz_hash_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
     MacroOptions::DEFAULT.fz_hash_map(args)
 }
@@ -94,7 +101,8 @@ pub fn fz_hash_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
 ///
 /// # Errors
 ///
-/// Bad things happen to bad input
+/// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+/// which can't be used as a key, or if numeric literals have different types.
 pub fn fz_ordered_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
     MacroOptions::DEFAULT.fz_ordered_map(args)
 }
@@ -103,7 +111,8 @@ pub fn fz_ordered_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
 ///
 /// # Errors
 ///
-/// Bad things happen to bad input
+/// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+/// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
 pub fn fz_string_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
     MacroOptions::DEFAULT.fz_string_map(args)
 }
@@ -112,7 +121,8 @@ pub fn fz_string_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
 ///
 /// # Errors
 ///
-/// Bad things happen to bad input
+/// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+/// which can't be used as a key, if numeric literals have different types, or if any keys are literal strings.
 pub fn fz_scalar_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
     fz_map_macro(args, MacroKind::Scalar, MacroOptions::DEFAULT)
 }
@@ -121,7 +131,8 @@ pub fn fz_scalar_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
 ///
 /// # Errors
 ///
-/// Bad things happen to bad input
+/// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+/// which can't be used as a key, or if numeric literals have different types.
 pub fn fz_hash_set_macro(args: TokenStream) -> syn::Result<TokenStream> {
     MacroOptions::DEFAULT.fz_hash_set(args)
 }
@@ -130,7 +141,8 @@ pub fn fz_hash_set_macro(args: TokenStream) -> syn::Result<TokenStream> {
 ///
 /// # Errors
 ///
-/// Bad things happen to bad input
+/// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+/// which can't be used as a key, or if numeric literals have different types.
 pub fn fz_ordered_set_macro(args: TokenStream) -> syn::Result<TokenStream> {
     MacroOptions::DEFAULT.fz_ordered_set(args)
 }
@@ -139,7 +151,8 @@ pub fn fz_ordered_set_macro(args: TokenStream) -> syn::Result<TokenStream> {
 ///
 /// # Errors
 ///
-/// Bad things happen to bad input
+/// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+/// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
 pub fn fz_string_set_macro(args: TokenStream) -> syn::Result<TokenStream> {
     MacroOptions::DEFAULT.fz_string_set(args)
 }
@@ -148,7 +161,8 @@ pub fn fz_string_set_macro(args: TokenStream) -> syn::Result<TokenStream> {
 ///
 /// # Errors
 ///
-/// Bad things happen to bad input
+/// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+/// which can't be used as a key, if numeric literals have different types, or if any keys are literal strings.
 pub fn fz_scalar_set_macro(args: TokenStream) -> syn::Result<TokenStream> {
     fz_set_macro(args, MacroKind::Scalar, MacroOptions::DEFAULT)
 }

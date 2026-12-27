@@ -70,7 +70,7 @@ impl<T> FzScalarSet<T> {
                 ScalarKeyAnalysisResult::General => {
                     let set = HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map");
                     if set.has_clumps() {
-                        SetTypes::SpreadHash(set.with_other_hasher(SpreadScalarHasher))
+                        SetTypes::SpreadHash(set.with_other_hasher(SpreadScalarHasher::default()))
                     } else {
                         SetTypes::Hash(set)
                     }
