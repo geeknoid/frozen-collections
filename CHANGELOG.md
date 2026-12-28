@@ -5,7 +5,7 @@
 ### Added
 
 - Added `get_bytes`, `get_bytes_mut`, `get_key_value_bytes`, and `contains_key_bytes` to `FzStringMap`, `get_bytes` and `contains_bytes` to `FzStringSet`, and the same methods to macro-generated string collections. These look up raw bytes, such as data from the network, without having to check for valid UTF-8 first.
-- Added `get_unlikely` and `contains_key_unlikely` to all maps, and `contains_unlikely` to all sets. They return the same results as `get`, `contains_key`, and `contains`, but are meant for lookups which hardly ever find anything, such as when checking against a block list. This makes them faster in `FzStringMap`, `FzStringSet`, `FzScalarMap`, and `FzScalarSet` with about 100,000 or more short strings or integers. Everywhere else, they do the same as the regular methods.
+- Added `get_unlikely` and `contains_key_unlikely` to all maps, and `contains_unlikely` to all sets. They return the same results as `get`, `contains_key`, and `contains`, but are meant for lookups which hardly ever find anything, such as when checking against a block list. This makes them faster in `FzStringMap`, `FzStringSet`, `FzScalarMap`, and `FzScalarSet` with about 100,000 or more short strings or integers. Everywhere else, they do the same as the regular methods. They are also part of the `MapQuery` and `SetQuery` traits, where by default they call the regular methods.
 - Added the optional `compact_str` feature, which makes it possible to store the keys of `FzStringMap` and `FzStringSet` as `CompactString`, and makes the string macros do so for keys that aren't literals.
 
 ### Changed

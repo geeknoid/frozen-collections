@@ -707,6 +707,16 @@ where
     str: Equivalent<K>,
 {
     map_query_trait_funcs!();
+
+    #[inline]
+    fn get_unlikely(&self, key: &Q) -> Option<&V> {
+        self.get_unlikely(key)
+    }
+
+    #[inline]
+    fn contains_key_unlikely(&self, key: &Q) -> bool {
+        self.contains_key_unlikely(key)
+    }
 }
 
 impl<K, V, BH> MapIteration<K, V> for FzStringMap<K, V, BH>

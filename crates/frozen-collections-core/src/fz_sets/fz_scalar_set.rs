@@ -216,6 +216,11 @@ where
     Q: Scalar + Comparable<T>,
 {
     set_query_trait_funcs!();
+
+    #[inline]
+    fn contains_unlikely(&self, value: &Q) -> bool {
+        self.contains_unlikely(value)
+    }
 }
 
 impl<T> SetIteration<T> for FzScalarSet<T> {

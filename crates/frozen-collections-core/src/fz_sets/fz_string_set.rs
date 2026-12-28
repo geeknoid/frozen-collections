@@ -318,6 +318,11 @@ where
     str: Equivalent<T>,
 {
     set_query_trait_funcs!();
+
+    #[inline]
+    fn contains_unlikely(&self, value: &Q) -> bool {
+        self.contains_unlikely(value)
+    }
 }
 
 impl<T, BH> SetIteration<T> for FzStringSet<T, BH> {

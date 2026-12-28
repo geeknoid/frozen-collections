@@ -286,6 +286,16 @@ where
     Q: Scalar + Comparable<K>,
 {
     map_query_trait_funcs!();
+
+    #[inline]
+    fn get_unlikely(&self, key: &Q) -> Option<&V> {
+        self.get_unlikely(key)
+    }
+
+    #[inline]
+    fn contains_key_unlikely(&self, key: &Q) -> bool {
+        self.contains_key_unlikely(key)
+    }
 }
 
 impl<K, V> MapIteration<K, V> for FzScalarMap<K, V> {
