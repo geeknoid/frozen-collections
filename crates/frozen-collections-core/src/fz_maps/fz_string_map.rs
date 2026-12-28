@@ -928,6 +928,8 @@ mod tests {
         assert_eq!(map.len(), len);
         assert_eq!(map.is_empty(), len == 0);
         assert_eq!(map.clone(), map);
+        assert_eq!(map.slots_mut().len(), if compact { len } else { 0 });
+        assert_eq!(map.pairs_mut().len(), if compact { 0 } else { len });
 
         // whatever the order, it is always the same one
         let entries: Vec<(Box<str>, V)> = map.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -942,10 +944,9 @@ mod tests {
         // swap the values of pairs of entries in various ways
         let (pairs, _) = expected.as_chunks::<2>();
         for [(a, _), (b, _)] in pairs {
-            let [Some(x), None, Some(y)] = map.get_disjoint_mut([&**a, "something else entirely", &**b]) else {
-                panic!("both keys should be there");
-            };
-            core::mem::swap(x, y);
+            let [x, missing, y] = map.get_disjoint_mut([&**a, "something else entirely", &**b]);
+            assert!(missing.is_none());
+            core::mem::swap(x.unwrap(), y.unwrap());
         }
         for [(a, x), (b, y)] in pairs {
             assert_eq!(map.get(a), Some(y));
@@ -953,10 +954,8 @@ mod tests {
 
             #[expect(unsafe_code, reason = "Tests an unsafe function")]
             // SAFETY: The keys are different.
-            let [Some(x), Some(y)] = (unsafe { map.get_disjoint_unchecked_mut([a, b]) }) else {
-                panic!("both keys should be there");
-            };
-            core::mem::swap(x, y);
+            let [x, y] = unsafe { map.get_disjoint_unchecked_mut([a, b]) };
+            core::mem::swap(x.unwrap(), y.unwrap());
         }
 
         for value in map.values_mut() {

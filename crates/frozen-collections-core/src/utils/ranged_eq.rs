@@ -199,6 +199,14 @@ mod tests {
     #[cfg(not(feature = "std"))]
     use alloc::vec::Vec;
 
+    #[test]
+    fn supports_any_range() {
+        let (a, b) = ([1; 60], [2; 60]);
+        assert!(ranged_eq::<1, 60>(&a, &[1; 60]));
+        assert!(!ranged_eq::<1, 60>(&a, &b));
+        assert!(!ranged_eq::<1, 60>(&a, &a[1..]));
+    }
+
     fn check(len: usize, eq: impl Fn(&[u8], &[u8]) -> bool) {
         let a: Vec<u8> = (0..len).map(|i| u8::try_from(i).unwrap()).collect();
         assert!(eq(&a, &a.clone()), "{len}");

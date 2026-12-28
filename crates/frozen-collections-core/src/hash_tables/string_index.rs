@@ -312,9 +312,7 @@ impl PackedKey for Packed {
     }
 
     #[inline]
-    // #[gamma::skip(fn_value.one, tag = "equivalent", reason = "Nobody looks at these tags")]
     fn tag(self, _hash_code: u64) -> u16 {
-        // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "Nobody looks at these tags")]
         0
     }
 
@@ -352,9 +350,7 @@ impl PackedKey for Compact {
     }
 
     #[inline]
-    // #[gamma::skip(fn_value.one, tag = "equivalent", reason = "Nobody looks at these tags")]
     fn tag(self, _hash_code: u64) -> u16 {
-        // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "Nobody looks at these tags")]
         0
     }
 
@@ -688,18 +684,21 @@ mod tests {
         }
     }
 
-    fn check<BH: BuildHasher>(expected: &str, keys: &[String], bh: BH) {
-        let bytes: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
-        let (index, order) = StringIndex::new(&bytes, bh);
-        let actual = match &index {
+    fn kind<BH>(index: &StringIndex<BH>) -> &'static str {
+        match index {
             StringIndex::Packed(_) => "packed",
             StringIndex::WidePacked(_) => "wide",
             StringIndex::Words(..) => "words",
             StringIndex::Whole(..) => "whole",
             StringIndex::Rehashed(..) => "rehashed",
             StringIndex::Sorted(..) => "sorted",
-        };
-        assert_eq!(actual, expected, "{} keys like {:?}", keys.len(), keys.first());
+        }
+    }
+
+    fn check<BH: BuildHasher>(expected: &str, keys: &[String], bh: BH) {
+        let bytes: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
+        let (index, order) = StringIndex::new(&bytes, bh);
+        assert_eq!(kind(&index), expected, "{} keys like {:?}", keys.len(), keys.first());
         assert_eq!(order.is_some(), !keys.is_empty());
         check_index(
             &index,
@@ -983,6 +982,32 @@ mod tests {
         let index = StringIndex::<Constant>::Sorted(Box::new([(hash_code, 0), (hash_code, 1), (hash_code, 2)]), hasher);
         assert_eq!(index.find(b"b", |i| keys[i] == "b", |index| index), Some(1));
         assert_eq!(index.find(b"b", |_| false, |index| index), None);
+    }
+
+    #[test]
+    fn copes_with_equal_keys() {
+        // this isn't supposed to happen, but there's no other way to make every hasher fail
+        for len in [5, 25, 50] {
+            let key = vec![b'a'; len];
+            let (index, order) = StringIndex::new(&[&key, &key], Constant);
+            assert_eq!(kind(&index), "sorted");
+            assert_eq!(order, None);
+            assert_eq!(index.find(&key, |_| true, |index| index), Some(0));
+            assert_eq!(index.find(&key[1..], |_| true, |index| index), None);
+        }
+    }
+
+    #[test]
+    fn tags_are_only_used_for_wide_keys() {
+        assert_eq!(Packed::pack(b"abc").unwrap().tag(u64::MAX), 0);
+        assert_eq!(Compact::pack(b"abc").unwrap().tag(u64::MAX), 0);
+        assert_eq!(WidePacked::pack(b"abc").unwrap().tag(u64::MAX), 0x3FF);
+    }
+
+    #[test]
+    fn long_lookups_ignore_packed_keys() {
+        let index = StringIndex::<Constant>::default();
+        assert_eq!(index.find_long(b"abc", |_| true, |index| index), None);
     }
 
     #[test]
