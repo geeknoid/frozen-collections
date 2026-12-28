@@ -111,7 +111,7 @@ pub(crate) fn find_byte_positions_with(keys: &[&[u8]], acceptable: usize) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analyzers::{SliceKeyAnalysisResult, analyze_slice_keys};
+    use crate::analyzers::slice_key_analyzer::{SliceKeyAnalysisResult, analyze_slice_keys};
     use alloc::vec;
     use foldhash::fast::RandomState;
 

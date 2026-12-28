@@ -27,7 +27,7 @@ mod tests {
 
     #[test]
     fn zero_is_not_special() {
-        let codes = [0_u64, 1, 2].map(|x| ScaledScalarHasher.hash_one(&x));
+        let codes = [0_usize, 1, 2].map(|x| ScaledScalarHasher.hash_one(&x));
         assert_eq!(codes, [0xBF58_476D_1CE4_E5B9, 0x5D8F_C126_9C2F_61CE, 0xFBC7_3AE0_1B79_DDE3]);
     }
 }
