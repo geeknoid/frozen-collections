@@ -1,3 +1,32 @@
+/// Lookups of unlikely keys, for maps where the regular methods are the fastest way to do so.
+macro_rules! unlikely_funcs {
+    ($($bounds:tt)+) => {
+        /// Does the same as [`get`](Self::get).
+        ///
+        /// This is here since some other types of maps have a faster way to look for keys which probably aren't there.
+        #[inline]
+        #[must_use]
+        pub fn get_unlikely<Q>(&self, key: &Q) -> Option<&V>
+        where
+            $($bounds)+
+        {
+            self.get(key)
+        }
+
+        /// Does the same as [`contains_key`](Self::contains_key).
+        ///
+        /// This is here since some other types of maps have a faster way to look for keys which probably aren't there.
+        #[inline]
+        #[must_use]
+        pub fn contains_key_unlikely<Q>(&self, key: &Q) -> bool
+        where
+            $($bounds)+
+        {
+            self.contains_key(key)
+        }
+    };
+}
+
 macro_rules! common_primary_funcs {
     ($const_len:ident, $($entries:ident)+) => {
         #[doc = include_str!("../doc_snippets/iter.md")]
@@ -997,3 +1026,4 @@ pub(crate) use sparse_scalar_lookup_primary_funcs;
 #[cfg(feature = "serde")]
 pub(crate) use serialize_trait_funcs;
 pub(crate) use split_primary_funcs;
+pub(crate) use unlikely_funcs;

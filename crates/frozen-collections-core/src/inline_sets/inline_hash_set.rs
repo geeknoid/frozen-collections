@@ -3,7 +3,7 @@ use crate::inline_maps::InlineHashMap;
 use crate::sets::decl_macros::{
     bitand_trait_funcs, bitor_trait_funcs, bitxor_trait_funcs, common_primary_funcs, debug_trait_funcs, hash_primary_funcs,
     into_iterator_ref_trait_funcs, into_iterator_trait_funcs, partial_eq_trait_funcs, set_extras_trait_funcs, set_iteration_trait_funcs,
-    set_query_trait_funcs, sub_trait_funcs,
+    set_query_trait_funcs, sub_trait_funcs, unlikely_funcs,
 };
 use crate::sets::{IntoIter, Iter};
 use crate::traits::{CollectionMagnitude, KeyEq, Len, Set, SetExtras, SetIteration, SetOps, SetQuery, SmallCollection, StrBytesHasher};
@@ -49,6 +49,7 @@ where
     }
 
     hash_primary_funcs!();
+    unlikely_funcs!(Q: ?Sized + Equivalent<T>, H: KeyEq<Q, T>,);
     common_primary_funcs!(const_len);
 }
 

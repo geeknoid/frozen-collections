@@ -1,7 +1,7 @@
 use crate::maps::decl_macros::{
     debug_trait_funcs, get_disjoint_mut_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs,
     into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs,
-    ordered_search_primary_funcs, partial_eq_trait_funcs, split_primary_funcs,
+    ordered_search_primary_funcs, partial_eq_trait_funcs, split_primary_funcs, unlikely_funcs,
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
 use crate::traits::{Len, Map, MapExtras, MapIteration, MapQuery};
@@ -80,6 +80,7 @@ impl<K, V, const SZ: usize> InlineEytzingerSearchMap<K, V, SZ> {
     }
 
     ordered_search_primary_funcs!();
+    unlikely_funcs!(Q: ?Sized + Comparable<K>,);
 
     #[inline]
     fn find_index<Q>(&self, key: &Q) -> Option<usize>

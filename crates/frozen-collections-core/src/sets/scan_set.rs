@@ -2,7 +2,7 @@ use crate::maps::ScanMap;
 use crate::sets::decl_macros::{
     bitand_trait_funcs, bitor_trait_funcs, bitxor_trait_funcs, common_primary_funcs, debug_trait_funcs, into_iterator_ref_trait_funcs,
     into_iterator_trait_funcs, partial_eq_trait_funcs, set_extras_trait_funcs, set_iteration_trait_funcs, set_query_trait_funcs,
-    sub_trait_funcs,
+    sub_trait_funcs, unlikely_funcs,
 };
 use crate::sets::{IntoIter, Iter};
 use crate::traits::{Len, Set, SetExtras, SetIteration, SetOps, SetQuery};
@@ -47,6 +47,8 @@ impl<T> ScanSet<T> {
     {
         self.get(value).is_some()
     }
+
+    unlikely_funcs!(Q: ?Sized + Equivalent<T>,);
 
     /// Returns a reference to the value in the set matching the raw UTF-8 byte slice,
     /// without requiring UTF-8 validation of the query slice.

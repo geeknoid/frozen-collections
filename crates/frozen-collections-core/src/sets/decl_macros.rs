@@ -1,3 +1,20 @@
+/// Lookups of unlikely values, for sets where the regular method is the fastest way to do so.
+macro_rules! unlikely_funcs {
+    ($($bounds:tt)+) => {
+        /// Does the same as [`contains`](Self::contains).
+        ///
+        /// This is here since some other types of sets have a faster way to look for values which probably aren't there.
+        #[inline]
+        #[must_use]
+        pub fn contains_unlikely<Q>(&self, value: &Q) -> bool
+        where
+            $($bounds)+
+        {
+            self.contains(value)
+        }
+    };
+}
+
 macro_rules! bitand_trait_funcs {
     () => {
         type Output = hashbrown::HashSet<T>;
@@ -234,6 +251,7 @@ pub(crate) use set_extras_trait_funcs;
 pub(crate) use set_iteration_trait_funcs;
 pub(crate) use set_query_trait_funcs;
 pub(crate) use sub_trait_funcs;
+pub(crate) use unlikely_funcs;
 
 #[cfg(feature = "serde")]
 pub(crate) use serialize_trait_funcs;

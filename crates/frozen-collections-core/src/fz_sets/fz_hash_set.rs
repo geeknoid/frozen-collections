@@ -3,7 +3,7 @@ use crate::fz_maps::FzHashMap;
 use crate::maps::decl_macros::len_trait_funcs;
 use crate::sets::decl_macros::{
     bitand_trait_funcs, bitor_trait_funcs, bitxor_trait_funcs, debug_trait_funcs, into_iterator_ref_trait_funcs, into_iterator_trait_funcs,
-    partial_eq_trait_funcs, set_extras_trait_funcs, set_iteration_trait_funcs, set_query_trait_funcs, sub_trait_funcs,
+    partial_eq_trait_funcs, set_extras_trait_funcs, set_iteration_trait_funcs, set_query_trait_funcs, sub_trait_funcs, unlikely_funcs,
 };
 use crate::sets::{IntoIter, Iter};
 use crate::traits::{Len, Set, SetExtras, SetIteration, SetOps, SetQuery};
@@ -90,6 +90,8 @@ where
     {
         self.map.contains_key(value)
     }
+
+    unlikely_funcs!(Q: ?Sized + Hash + Equivalent<T>,);
 
     #[doc = include_str!("../doc_snippets/len.md")]
     #[inline]
