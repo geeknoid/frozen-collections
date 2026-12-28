@@ -156,3 +156,117 @@ where
 {
     serialize_trait_funcs!();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inline_maps::InlineScanMap;
+    use alloc::rc::Rc;
+    use alloc::vec;
+    use core::cell::Cell;
+
+    #[cfg(not(feature = "std"))]
+    use alloc::string::String;
+
+    /// Counts how often it is compared or read.
+    struct Counting<K> {
+        key: K,
+        count: Rc<Cell<usize>>,
+    }
+
+    impl<K> Counting<K> {
+        fn increment(&self) {
+            self.count.set(self.count.get() + 1);
+        }
+    }
+
+    impl<K: PartialEq> PartialEq for Counting<K> {
+        fn eq(&self, other: &Self) -> bool {
+            self.key == other.key
+        }
+    }
+
+    impl<K: Eq> Eq for Counting<K> {}
+
+    impl AsRef<str> for Counting<String> {
+        fn as_ref(&self) -> &str {
+            self.increment();
+            &self.key
+        }
+    }
+
+    /// Finds a number, counting the comparisons.
+    #[derive(PartialEq, Eq)]
+    struct Query<'a>(i32, &'a Cell<usize>);
+
+    impl Equivalent<i32> for Query<'_> {
+        fn equivalent(&self, key: &i32) -> bool {
+            self.1.set(self.1.get() + 1);
+            self.0 == *key
+        }
+    }
+
+    impl Equivalent<Box<i32>> for Query<'_> {
+        fn equivalent(&self, key: &Box<i32>) -> bool {
+            self.equivalent(&**key)
+        }
+    }
+
+    /// Returns how many comparisons it took to run a function.
+    fn count(count: &Cell<usize>, func: impl FnOnce()) -> usize {
+        count.set(0);
+        func();
+        count.get()
+    }
+
+    macro_rules! check_numbers {
+        ($map:expr, $first:expr, $second:expr) => {{
+            let mut map = $map;
+            let comparisons = Cell::new(0);
+            for (key, value, expected) in [(1, Some(10), $first), (2, Some(20), $second), (3, Some(30), 3), (4, None, 3)] {
+                let query = Query(key, &comparisons);
+                let check = |func: &mut dyn FnMut()| assert_eq!(count(&comparisons, func), expected, "{key}");
+                check(&mut || assert_eq!(map.get(&query), value.as_ref()));
+                check(&mut || assert_eq!(map.get_mut(&query).copied(), value));
+                check(&mut || assert_eq!(map.get_key_value(&query).map(|x| *x.1), value));
+                check(&mut || assert_eq!(map.contains_key(&query), value.is_some()));
+                check(&mut || assert_eq!(map.get_disjoint_mut([&query]).map(|x| x.copied()), [value]));
+            }
+        }};
+    }
+
+    #[test]
+    fn stops_early_if_keys_own_memory() {
+        let entries = || vec![(Box::new(1), 10), (Box::new(2), 20), (Box::new(3), 30)];
+        check_numbers!(ScanMap::new(entries()), 1, 2);
+        check_numbers!(InlineScanMap::<_, _, 3>::new(entries()), 1, 2);
+    }
+
+    #[test]
+    fn compares_all_keys_if_they_are_simple() {
+        let entries = || vec![(1, 10), (2, 20), (3, 30)];
+        check_numbers!(ScanMap::new(entries()), 3, 3);
+        check_numbers!(InlineScanMap::<_, _, 3>::new(entries()), 3, 3);
+    }
+
+    #[test]
+    fn stops_early_when_looking_up_bytes() {
+        let reads = Rc::new(Cell::new(0));
+        let entry = |key: &str, value| {
+            let key = Counting {
+                key: String::from(key),
+                count: Rc::clone(&reads),
+            };
+            (key, value)
+        };
+
+        let mut map = ScanMap::new(vec![entry("a", 1), entry("bb", 2), entry("ccc", 3)]);
+        for (key, value, expected) in [("a", Some(1), 1), ("bb", Some(2), 2), ("ccc", Some(3), 3), ("d", None, 3)] {
+            let check = |func: &mut dyn FnMut()| assert_eq!(count(&reads, func), expected, "{key}");
+            check(&mut || assert_eq!(map.get_bytes(key), value.as_ref()));
+            check(&mut || assert_eq!(map.get_bytes_mut(key).copied(), value));
+            check(&mut || assert_eq!(map.get_key_value_bytes(key).map(|x| *x.1), value));
+            check(&mut || assert_eq!(map.contains_key_bytes(key), value.is_some()));
+        }
+    }
+}

@@ -679,11 +679,14 @@ macro_rules! partial_eq_trait_funcs {
 }
 
 macro_rules! scan_primary_funcs {
-    // These scan functions iterate all entries without early return.
-    // This is intentional: for small collections (≤4 entries), branchless
-    // linear scanning avoids branch misprediction penalties and is faster
-    // than an early-return approach.
     () => {
+        /// Whether to stop scanning once an entry was found.
+        ///
+        /// Comparing keys which own memory, such as strings, takes a while and involves branches anyway, so it's best to do as little
+        /// of it as possible. Other keys tend to be cheap to compare. It's faster to look at all of them, no matter what, since this
+        /// avoids a branch that is hard to predict.
+        const STOP_EARLY: bool = ::core::mem::needs_drop::<K>();
+
         #[doc = include_str!("../doc_snippets/get.md")]
         #[inline]
         pub fn get<Q>(&self, key: &Q) -> Option<&V>
@@ -694,6 +697,9 @@ macro_rules! scan_primary_funcs {
             for entry in &self.entries {
                 if key.equivalent(&entry.0) {
                     result = Some(&entry.1);
+                    if Self::STOP_EARLY {
+                        break;
+                    }
                 }
             }
 
@@ -710,6 +716,9 @@ macro_rules! scan_primary_funcs {
             for entry in &mut self.entries {
                 if key.equivalent(&entry.0) {
                     result = Some(&mut entry.1);
+                    if Self::STOP_EARLY {
+                        break;
+                    }
                 }
             }
 
@@ -726,6 +735,9 @@ macro_rules! scan_primary_funcs {
             for entry in &self.entries {
                 if key.equivalent(&entry.0) {
                     result = Some((&entry.0, &entry.1));
+                    if Self::STOP_EARLY {
+                        break;
+                    }
                 }
             }
 
@@ -743,6 +755,9 @@ macro_rules! scan_primary_funcs {
             for entry in &self.entries {
                 if key.equivalent(&entry.0) {
                     result = true;
+                    if Self::STOP_EARLY {
+                        break;
+                    }
                 }
             }
 
@@ -762,6 +777,9 @@ macro_rules! scan_primary_funcs {
             for entry in &self.entries {
                 if entry.0.as_ref().as_bytes() == key {
                     result = Some(&entry.1);
+                    if Self::STOP_EARLY {
+                        break;
+                    }
                 }
             }
 
@@ -781,6 +799,9 @@ macro_rules! scan_primary_funcs {
             for entry in &mut self.entries {
                 if entry.0.as_ref().as_bytes() == key {
                     result = Some(&mut entry.1);
+                    if Self::STOP_EARLY {
+                        break;
+                    }
                 }
             }
 
@@ -800,6 +821,9 @@ macro_rules! scan_primary_funcs {
             for entry in &self.entries {
                 if entry.0.as_ref().as_bytes() == key {
                     result = Some((&entry.0, &entry.1));
+                    if Self::STOP_EARLY {
+                        break;
+                    }
                 }
             }
 
@@ -819,6 +843,9 @@ macro_rules! scan_primary_funcs {
             for entry in &self.entries {
                 if entry.0.as_ref().as_bytes() == key {
                     result = true;
+                    if Self::STOP_EARLY {
+                        break;
+                    }
                 }
             }
 
@@ -834,6 +861,9 @@ macro_rules! scan_primary_funcs {
             for (idx, entry) in self.entries.iter().enumerate() {
                 if key.equivalent(&entry.0) {
                     result = Some(idx);
+                    if Self::STOP_EARLY {
+                        break;
+                    }
                 }
             }
 
