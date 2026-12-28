@@ -16,10 +16,12 @@
 
 use criterion::BenchmarkId;
 use frozen_collections::{
-    FzHashMap, FzOrderedMap, FzScalarMap, FzStringMap, MapQuery, fz_hash_map, fz_ordered_map, fz_scalar_map, fz_string_map,
+    FzCaseInsensitiveAsciiStringMap, FzHashMap, FzOrderedMap, FzScalarMap, FzStringMap, MapQuery, fz_case_insensitive_ascii_string_map,
+    fz_hash_map, fz_ordered_map, fz_scalar_map, fz_string_map,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::hash::RandomState;
+use uncased::{Uncased, UncasedStr};
 
 include!("common/workload.rs");
 
@@ -28,6 +30,23 @@ fn record(name: &str, age: i32) -> Record {
         name: name.to_string(),
         age,
     }
+}
+
+/// Converts half of the keys to lowercase and a quarter to uppercase.
+fn mix_case(mut keys: Vec<String>) -> Vec<String> {
+    let mut random = Random(5);
+    for key in &mut keys {
+        match random.below(4) {
+            0 => {}
+            1 => key.make_ascii_uppercase(),
+            _ => key.make_ascii_lowercase(),
+        }
+    }
+    keys
+}
+
+fn uncased<const N: usize>(entries: [(&'static str, u64); N]) -> [(Uncased<'static>, u64); N] {
+    entries.map(|(key, value)| (Uncased::new(key), value))
 }
 
 fn fold_map<K: Eq + core::hash::Hash, const N: usize>(entries: [(K, u64); N]) -> HashMap<K, u64, FixedState> {

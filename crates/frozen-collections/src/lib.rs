@@ -27,9 +27,10 @@
 //! # Handling Compile-Time Data
 //!
 //! If you know the keys and values that will be in your collection at compile time, you can use
-//! one of eight macros to create frozen collections: [`fz_hash_map!`], [`fz_ordered_map!`],
-//! [`fz_scalar_map!`], [`fz_string_map!`], [`fz_hash_set!`], [`fz_ordered_set!`],
-//! [`fz_scalar_set!`], or [`fz_string_set!`]. These macros analyze the data you provide
+//! one of ten macros to create frozen collections: [`fz_hash_map!`], [`fz_ordered_map!`],
+//! [`fz_scalar_map!`], [`fz_string_map!`], [`fz_case_insensitive_ascii_string_map!`],
+//! [`fz_hash_set!`], [`fz_ordered_set!`], [`fz_scalar_set!`], [`fz_string_set!`], or
+//! [`fz_case_insensitive_ascii_string_set!`]. These macros analyze the data you provide
 //! and return a custom implementation type optimized for the data. All the
 //! possible types implement the [`Map`] or [`Set`] traits.
 //!
@@ -136,7 +137,8 @@
 //!
 //! If you don't know the exact keys and values that will be in your collection at compile time,
 //! you use the dedicated map and collection types to hold your data: [`FzHashMap`], [`FzOrderedMap`], [`FzScalarMap`],
-//! [`FzStringMap`], [`FzHashSet`], [`FzOrderedSet`], [`FzScalarSet`], or [`FzStringSet`]. These
+//! [`FzStringMap`], [`FzCaseInsensitiveAsciiStringMap`], [`FzHashSet`], [`FzOrderedSet`], [`FzScalarSet`],
+//! [`FzStringSet`], or [`FzCaseInsensitiveAsciiStringSet`]. These
 //! types analyze the data you provide at runtime and determine the best strategy to handle your
 //! data dynamically.
 //!
@@ -1094,6 +1096,105 @@ pub use frozen_collections_macros::fz_string_map;
 #[cfg(feature = "macros")]
 pub use frozen_collections_macros::fz_string_set;
 
+/// Creates an efficient map with a fixed set of string keys, which ignores the case of ASCII letters.
+///
+/// Lookups find a key no matter which of its letters are in uppercase or lowercase. This suits keys such as the names of HTTP headers,
+/// file extensions, or keywords.
+///
+/// Only the letters `A` to `Z` are the same as `a` to `z`. Keys can contain any other characters, but those need to match exactly. For
+/// example, `É` doesn't find `é`. Keys which only differ by the case of these letters are duplicates, so only the last one is kept.
+///
+/// If you know that everything you look up has the same case as the keys, [`fz_string_map!`] is somewhat faster.
+///
+/// The concrete type used to implement the map is based on an analysis of the input you
+/// provide. Although the types vary, they all implement the [`Map`] trait, so refer to the
+/// trait for API documentation. If any of the keys isn't a literal, this creates an [`FzCaseInsensitiveAsciiStringMap`].
+///
+/// See [`FzCaseInsensitiveAsciiStringMap`] about comparing such a map with other maps using `==`.
+///
+/// # Example
+///
+/// ```
+/// use frozen_collections::*;
+///
+/// // Declare a static map. This results in a static variable called HEADERS of type Headers.
+/// fz_case_insensitive_ascii_string_map!(static HEADERS: Headers<&'static str, i32>, {
+///     "Content-Type": 1,
+///     "ETag": 2,
+/// });
+///
+/// // Declare a local map. This results in a local variable called map of an unknown type.
+/// let map = fz_case_insensitive_ascii_string_map!({
+///     "Content-Type": 1,
+///     "ETag": 2,
+/// });
+///
+/// assert_eq!(HEADERS.get("content-type"), Some(&1));
+/// assert_eq!(HEADERS.get("CONTENT-TYPE"), Some(&1));
+/// assert_eq!(map.get("Content-Length"), None);
+///
+/// // keys are returned the way they were originally written
+/// assert_eq!(map.get_key_value("etag"), Some((&"ETag", &2)));
+/// ```
+///
+/// Maps can be declared in the same ways as with [`fz_string_map!`], whose documentation has more examples.
+///
+/// ```compile_fail
+/// use frozen_collections::fz_case_insensitive_ascii_string_map;
+///
+/// let _ = fz_case_insensitive_ascii_string_map!({ 1: 1 });
+/// ```
+#[cfg(feature = "macros")]
+pub use frozen_collections_macros::fz_case_insensitive_ascii_string_map;
+
+/// Creates an efficient set with a fixed set of string values, which ignores the case of ASCII letters.
+///
+/// Lookups find a value no matter which of its letters are in uppercase or lowercase. This suits values such as the names of HTTP headers,
+/// file extensions, or keywords.
+///
+/// Only the letters `A` to `Z` are the same as `a` to `z`. Values can contain any other characters, but those need to match exactly. For
+/// example, `É` doesn't find `é`. Values which only differ by the case of these letters are duplicates, so only the last one is kept.
+///
+/// If you know that everything you look up has the same case as the values, [`fz_string_set!`] is somewhat faster.
+///
+/// The concrete type used to implement the set is based on an analysis of the input you
+/// provide. Although the types vary, they all implement the [`Set`] trait, so refer to the
+/// trait for API documentation. If any of the values isn't a literal, this creates an [`FzCaseInsensitiveAsciiStringSet`].
+///
+/// See [`FzCaseInsensitiveAsciiStringSet`] about comparing or combining such a set with other sets.
+///
+/// # Example
+///
+/// ```
+/// use frozen_collections::*;
+///
+/// // Declare a static set. This results in a static variable called EXTENSIONS of type Extensions.
+/// fz_case_insensitive_ascii_string_set!(static EXTENSIONS: Extensions<&'static str>, {
+///     "jpg",
+///     "png",
+/// });
+///
+/// // Declare a local set. This results in a local variable called set of an unknown type.
+/// let set = fz_case_insensitive_ascii_string_set!({
+///     "jpg",
+///     "png",
+/// });
+///
+/// assert!(EXTENSIONS.contains("JPG"));
+/// assert!(set.contains("Png"));
+/// assert!(!set.contains("gif"));
+/// ```
+///
+/// Sets can be declared in the same ways as with [`fz_string_set!`], whose documentation has more examples.
+///
+/// ```compile_fail
+/// use frozen_collections::fz_case_insensitive_ascii_string_set;
+///
+/// let _ = fz_case_insensitive_ascii_string_set!({ 1 });
+/// ```
+#[cfg(feature = "macros")]
+pub use frozen_collections_macros::fz_case_insensitive_ascii_string_set;
+
 /// Implements the `Scalar` trait for an enum.
 ///
 /// Implementing the `Scalar` trait for an enum allows you to use the enum with the [`fz_scalar_map`]
@@ -1152,8 +1253,8 @@ pub mod emit {
     pub use frozen_collections_core::emit::{CollectionEmitter, CollectionEntry};
 }
 
-pub use frozen_collections_core::fz_maps::{FzHashMap, FzOrderedMap, FzScalarMap, FzStringMap};
-pub use frozen_collections_core::fz_sets::{FzHashSet, FzOrderedSet, FzScalarSet, FzStringSet};
+pub use frozen_collections_core::fz_maps::{FzCaseInsensitiveAsciiStringMap, FzHashMap, FzOrderedMap, FzScalarMap, FzStringMap};
+pub use frozen_collections_core::fz_sets::{FzCaseInsensitiveAsciiStringSet, FzHashSet, FzOrderedSet, FzScalarSet, FzStringSet};
 
 #[doc(hidden)]
 pub mod sets {
@@ -1187,8 +1288,9 @@ pub mod inline_sets {
 #[doc(hidden)]
 pub mod hashers {
     pub use frozen_collections_core::hashers::{
-        BridgeHasher, BytesHasher, InlineBytePositionsHasher, InlineLeftRangeHasher, InlineRightRangeHasher, InlineScalarMagicHasher,
-        KeyLengthRange, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher, StableState,
+        BridgeHasher, BytesHasher, CaseInsensitiveHasher, CaseInsensitiveKeys, CaseInsensitiveState, InlineBytePositionsHasher,
+        InlineLeftRangeHasher, InlineRightRangeHasher, InlineScalarMagicHasher, KeyLengthRange, LeftRangeHasher, LengthHasher,
+        RightRangeHasher, ScalarHasher, StableState,
     };
 }
 

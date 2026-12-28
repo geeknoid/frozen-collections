@@ -45,6 +45,19 @@ fn string_map_lookup() {
 }
 
 #[test]
+fn case_insensitive_lookups() {
+    let map = make_case_insensitive_map();
+    let set = make_case_insensitive_set();
+    for (key, value) in [("one", Some(&1)), ("Two", Some(&2)), ("THREE", Some(&3)), ("four", None)] {
+        assert_eq!(map.get(key), value);
+        assert_eq!(set.contains(key), value.is_some());
+    }
+
+    assert_eq!(macro_case_insensitive_map(), 4);
+    assert_eq!(macro_case_insensitive_set(), 3);
+}
+
+#[test]
 fn hash_set_contains() {
     let set = make_hash_set();
     assert!(set.contains(&1));

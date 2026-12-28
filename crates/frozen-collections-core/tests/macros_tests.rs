@@ -86,8 +86,8 @@ mod derive_scalar_macro {
 
 mod macro_api {
     use frozen_collections_core::macros::{
-        MacroOptions, fz_hash_set_macro, fz_ordered_set_macro, fz_scalar_map_macro, fz_scalar_set_macro, fz_string_map_macro,
-        fz_string_set_macro,
+        MacroOptions, fz_case_insensitive_ascii_string_map_macro, fz_case_insensitive_ascii_string_set_macro, fz_hash_set_macro,
+        fz_ordered_set_macro, fz_scalar_map_macro, fz_scalar_set_macro, fz_string_map_macro, fz_string_set_macro,
     };
     use proc_macro2::Delimiter::Brace;
     use proc_macro2::{Group, TokenStream, TokenTree};
@@ -290,6 +290,70 @@ mod macro_api {
             !r.contains("CompactString"),
             "literal string map keys should not use CompactString: {r}"
         );
+    }
+
+    #[test]
+    fn case_insensitive_strings() {
+        fn check(expected: &str, unexpected: &str, keys: TokenStream) {
+            let set = fz_case_insensitive_ascii_string_set_macro(keys).unwrap().to_string();
+            assert!(set.contains(expected), "{set}");
+            assert!(!set.contains(unexpected), "{set}");
+        }
+
+        // these compare keys without case, no matter how few there are
+        check(":: CaseInsensitiveKeys :: < 1 , 1 ,", "ScanSet", quote!({ "a" }));
+        check(":: CaseInsensitiveState", "StableState", quote!({ "Alpha", "Bravo" }));
+        check(":: LengthHasher", "ScanSet", quote!({ "a", "Bb", "Ccc", "Dddd" }));
+
+        // the last spelling is the only one left
+        check("\"get\"", "\"GET\"", quote!({ "GET", "Post", "get" }));
+
+        for keys in [quote!({ x }), quote!({ x, "2", "3", "4" })] {
+            check(":: FzCaseInsensitiveAsciiStringSet", "FzStringSet", keys);
+        }
+
+        let map = fz_case_insensitive_ascii_string_map_macro(quote!({ "A": 1, "b": 2 })).unwrap();
+        assert!(map.to_string().contains("CaseInsensitiveKeys"), "{map}");
+        let map = fz_case_insensitive_ascii_string_map_macro(quote!({ x: 1, "b": 2 }))
+            .unwrap()
+            .to_string();
+        assert!(
+            map.contains(":: FzCaseInsensitiveAsciiStringMap") && map.contains("(x , 1)"),
+            "{map}"
+        );
+
+        let compact = MacroOptions { use_compact_str: true };
+        let set = compact
+            .fz_case_insensitive_ascii_string_set(quote!({ x, "b" }))
+            .unwrap()
+            .to_string();
+        assert!(set.contains("new_compact") && set.contains(":: CompactString"), "{set}");
+        let map = compact
+            .fz_case_insensitive_ascii_string_map(quote!({ x: 1, "b": 2 }))
+            .unwrap()
+            .to_string();
+        assert!(map.contains("new_compact") && map.contains(":: CompactString"), "{map}");
+
+        let regular = MacroOptions { use_compact_str: false };
+        let set = regular
+            .fz_case_insensitive_ascii_string_set(quote!({ x, "b" }))
+            .unwrap()
+            .to_string();
+        assert!(set.contains(":: new (") && !set.contains("CompactString"), "{set}");
+
+        // declared types stay what they are
+        let map = compact
+            .fz_case_insensitive_ascii_string_map(quote!(static M: MT<&'static str, i32>, { x: 1, "b": 2 }))
+            .unwrap()
+            .to_string();
+        assert!(map.contains(":: from (") && !map.contains("CompactString"), "{map}");
+
+        for r in [
+            fz_case_insensitive_ascii_string_set_macro(quote!({ 1, 2 })),
+            fz_case_insensitive_ascii_string_map_macro(quote!({ 'a': 2 })),
+        ] {
+            assert_eq!("string macro cannot contain scalar keys", r.unwrap_err().to_string());
+        }
     }
 
     #[test]

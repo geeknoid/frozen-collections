@@ -58,7 +58,12 @@ pub(super) fn process(payload: Payload, emitter: CollectionEmitter, macro_kind: 
             Some(ScalarType::Char | ScalarType::Undecided) | None => handle_literal_scalar_keys::<i32>(emitter, entries, "i32"),
         },
         EffectiveKeyKind::LiteralAndExpressionScalars => handle_expr_keys(emitter, entries, CollectionEmitter::emit_scalar_collection_expr),
-        EffectiveKeyKind::AllLiteralStrings => handle_literal_string_keys(emitter, entries),
+        EffectiveKeyKind::AllLiteralStrings => handle_literal_string_keys(emitter, entries, macro_kind),
+        EffectiveKeyKind::LiteralAndExpressionStrings if macro_kind == MacroKind::CaseInsensitiveAsciiString => handle_expr_keys(
+            emitter,
+            entries,
+            CollectionEmitter::emit_case_insensitive_ascii_string_collection_expr,
+        ),
         EffectiveKeyKind::LiteralAndExpressionStrings => handle_expr_keys(emitter, entries, CollectionEmitter::emit_string_collection_expr),
         EffectiveKeyKind::Hashed => handle_expr_keys(emitter, entries, CollectionEmitter::emit_hash_collection_expr),
         EffectiveKeyKind::Ordered => handle_expr_keys(emitter, entries, CollectionEmitter::emit_ordered_collection_expr),
@@ -205,7 +210,7 @@ fn extract_scalar_lit(expr: &Expr) -> syn::Result<(bool, LitInt)> {
     }
 }
 
-fn handle_literal_string_keys(emitter: CollectionEmitter, entries: Vec<Entry>) -> syn::Result<TokenStream> {
+fn handle_literal_string_keys(emitter: CollectionEmitter, entries: Vec<Entry>, macro_kind: MacroKind) -> syn::Result<TokenStream> {
     let mut coll_entries = Vec::with_capacity(entries.len());
     for entry in entries {
         let ls = parse2::<LitStr>(entry.key.to_token_stream())?;
@@ -217,11 +222,13 @@ fn handle_literal_string_keys(emitter: CollectionEmitter, entries: Vec<Entry>) -
         }
     }
 
-    emitter
-        .const_keys(true)
-        .const_values(true)
-        .emit_string_collection(coll_entries)
-        .map_err(|e| syn::Error::new(Span::call_site(), e.as_str()))
+    let emitter = emitter.const_keys(true).const_values(true);
+    let result = if macro_kind == MacroKind::CaseInsensitiveAsciiString {
+        emitter.emit_case_insensitive_ascii_string_collection(coll_entries)
+    } else {
+        emitter.emit_string_collection(coll_entries)
+    };
+    result.map_err(|e| syn::Error::new(Span::call_site(), e.as_str()))
 }
 
 fn handle_expr_keys(
@@ -428,6 +435,7 @@ mod tests {
                 key: parse_quote!(foo),
                 value: None,
             }],
+            MacroKind::String,
         )
         .unwrap_err();
         let static_str_map = CollectionEmitter::new(&parse_quote!(&'static str))

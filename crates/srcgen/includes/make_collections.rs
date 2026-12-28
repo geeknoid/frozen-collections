@@ -7,6 +7,54 @@ fn hash_key(i: u32) -> u64 {
     (u64::from(i) + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
+/// The keys of the generated collections which ignore case, chosen such that every way of hashing strings is used.
+fn case_insensitive_keys() -> Vec<(&'static str, Vec<String>)> {
+    // the same numbers every time
+    let mut state = 1_u64;
+    let mut below = move |limit: usize| {
+        state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
+        (state >> 33) as u32 as usize % limit
+    };
+
+    // makes keys from some random letters
+    let mut unique = |count: usize, min: usize, max: usize, make: fn(usize, String) -> String| {
+        let mut keys: Vec<String> = Vec::new();
+        while keys.len() < count {
+            let len = min + below(max - min + 1);
+            let letters = (0..len).map(|_| char::from(b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"[below(52)]));
+            let key = make(keys.len(), letters.collect());
+            if !keys.iter().any(|x| x.eq_ignore_ascii_case(&key)) {
+                keys.push(key);
+            }
+        }
+        keys
+    };
+
+    // the first and last letter are only unique together
+    let pairs = (0..56_u8).map(|i| {
+        let letter = |i, first| char::from(if i % 2 == 0 { b'a' + i } else { first + i });
+        format!("{}{}{}", letter(i % 8, b'A'), "-".repeat(40), letter(i / 8, b'A'))
+    });
+
+    // each of these differs from all others in two places, so there's no shortcut to hashing all of it
+    let alike = (0..12)
+        .flat_map(|i| (0..i).map(move |j| (i * 8, j * 8)))
+        .map(|(i, j)| (0..96).map(|at| if at == i || at == j { 'b' } else { 'A' }).collect())
+        .collect();
+
+    vec![
+        ("CASE_INSENSITIVE_ONE", vec!["Content-Type".to_string()]),
+        ("CASE_INSENSITIVE_THREE", ["A", "@", "É"].map(String::from).to_vec()),
+        ("CASE_INSENSITIVE_LENGTHS", (0..8).map(|i| "xYz-[@é".chars().cycle().take(i).collect()).collect()),
+        ("CASE_INSENSITIVE_BYTES", (0..=127_u8).filter(|b| !b.is_ascii_uppercase()).map(|b| char::from(b).to_string()).collect()),
+        ("CASE_INSENSITIVE_LEFT", unique(60, 3, 3, |i, letters| letters + &"-Customer".repeat(1 + i % 3))),
+        ("CASE_INSENSITIVE_RIGHT", unique(60, 3, 3, |i, letters| "Customer-".repeat(1 + i % 3) + &letters)),
+        ("CASE_INSENSITIVE_POSITIONS", pairs.collect()),
+        ("CASE_INSENSITIVE_PERFECT", unique(400, 5, 14, |_, letters| letters)),
+        ("CASE_INSENSITIVE_ALIKE", alike),
+    ]
+}
+
 #[expect(clippy::unwrap_used, reason = "Build script and test helper panics on emitter failure")]
 fn make_static_collections() -> Vec<TokenStream> {
     let mut v = Vec::new();
@@ -218,6 +266,32 @@ fn make_static_collections() -> Vec<TokenStream> {
             .const_keys(true)
             .const_values(true)
             .emit_hash_collection(hash_entries)
+            .unwrap());
+    }
+
+    for (name, keys) in case_insensitive_keys() {
+        let entries = |keys: &[String]| {
+            let entries = keys.iter().zip(0_u32..);
+            entries
+                .map(|(key, i)| CollectionEntry::map_entry(key.clone(), parse_quote! { #key }, parse_quote! { #i }))
+                .collect::<Vec<_>>()
+        };
+
+        let emitter = CollectionEmitter::new(&parse_quote! { &'static str })
+            .static_instance(true)
+            .const_keys(true)
+            .const_values(true);
+
+        v.push(emitter
+            .clone()
+            .value_type(&parse_quote! { u32 })
+            .symbol_name(&format!("{name}_MAP"))
+            .emit_case_insensitive_ascii_string_collection(entries(&keys))
+            .unwrap());
+
+        v.push(emitter
+            .symbol_name(&format!("{name}_SET"))
+            .emit_case_insensitive_ascii_string_collection(entries(&keys))
             .unwrap());
     }
 

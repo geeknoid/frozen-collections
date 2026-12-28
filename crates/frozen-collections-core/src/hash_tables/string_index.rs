@@ -1,9 +1,9 @@
 use crate::hash_tables::perfect_hash_table::{tag, tags};
 use crate::hash_tables::{Displacements, reorder};
 use crate::hashers::BytesHasher;
-use crate::traits::Hasher;
-use crate::utils::{branch, out_of_line, read_8_to_32, read_bytes};
+use crate::utils::{CaseSensitive, LetterCase, branch, out_of_line, read_8_to_32, read_bytes};
 use core::hash::BuildHasher;
+use core::marker::PhantomData;
 
 #[cfg(not(feature = "std"))]
 use {alloc::boxed::Box, alloc::vec::Vec};
@@ -40,12 +40,12 @@ const WIDE_MULTIPLIERS: [u64; 4] = [MULTIPLIERS[0], 0xD134_2543_DE82_EF96, 0x94D
 ///
 #[doc = include_str!("../doc_snippets/private_api_warning.md")]
 #[derive(Clone)]
-pub(crate) enum StringIndex<BH> {
+pub(crate) enum StringIndex<BH, C = CaseSensitive> {
     /// All keys are short enough to be packed.
-    Packed(PackedIndex<Packed>),
+    Packed(PackedIndex<Packed, (), C>),
 
     /// Like `Packed`, but for somewhat longer keys.
-    WidePacked(PackedIndex<WidePacked>),
+    WidePacked(PackedIndex<WidePacked, (), C>),
 
     /// Hashes two words taken from each key.
     Words(TaggedIndex, WordsHasher),
@@ -95,9 +95,10 @@ impl TaggedIndex {
     }
 }
 
-impl<BH> StringIndex<BH>
+impl<BH, C> StringIndex<BH, C>
 where
     BH: BuildHasher,
+    C: LetterCase,
 {
     /// Creates an index for keys which are all different.
     ///
@@ -119,7 +120,7 @@ where
             return (Self::WidePacked(index), Some(order));
         }
 
-        if let Some((index, hasher, order)) = WordsHasher::with_index(keys) {
+        if let Some((index, hasher, order)) = WordsHasher::with_index::<C>(keys) {
             return (Self::Words(index, hasher), Some(order));
         }
 
@@ -136,13 +137,13 @@ where
         (Self::sorted(keys, hasher), None)
     }
 
-    fn with_hasher(keys: &[&[u8]], hasher: &impl Hasher<[u8]>) -> Option<(TaggedIndex, Vec<u32>)> {
-        let hash_codes: Vec<u64> = keys.iter().map(|key| hasher.hash_one(key)).collect();
+    fn with_hasher(keys: &[&[u8]], hasher: &BytesHasher<impl BuildHasher>) -> Option<(TaggedIndex, Vec<u32>)> {
+        let hash_codes: Vec<u64> = keys.iter().map(|key| hasher.hash_with::<C>(key)).collect();
         TaggedIndex::new(&hash_codes)
     }
 
     fn sorted(keys: &[&[u8]], hasher: BytesHasher) -> Self {
-        let mut hash_codes: Vec<(u64, usize)> = keys.iter().enumerate().map(|(i, key)| (hasher.hash_one(*key), i)).collect();
+        let mut hash_codes: Vec<(u64, usize)> = keys.iter().enumerate().map(|(i, key)| (hasher.hash_with::<C>(key), i)).collect();
         hash_codes.sort_unstable();
         Self::Sorted(hash_codes.into_boxed_slice(), hasher)
     }
@@ -180,12 +181,12 @@ where
     #[inline(never)]
     fn find_long<R>(&self, key: &[u8], eq: impl Fn(usize) -> bool, func: impl FnOnce(Option<usize>) -> R) -> R {
         func(match self {
-            Self::Words(index, hasher) => index.find(hasher.hash(key), eq),
+            Self::Words(index, hasher) => index.find(hasher.hash::<C>(key), eq),
             _ => out_of_line(move || match self {
-                Self::Whole(index, hasher) => index.find(hasher.hash_one(key), eq),
-                Self::Rehashed(index, hasher) => index.find(hasher.hash_one(key), eq),
+                Self::Whole(index, hasher) => index.find(hasher.hash_with::<C>(key), eq),
+                Self::Rehashed(index, hasher) => index.find(hasher.hash_with::<C>(key), eq),
                 Self::Sorted(hash_codes, hasher) => {
-                    let hash_code = hasher.hash_one(key);
+                    let hash_code = hasher.hash_with::<C>(key);
                     let first = hash_codes.partition_point(|x| x.0 < hash_code);
                     let mut candidates = hash_codes[first..].iter().take_while(|x| x.0 == hash_code);
                     candidates.find(|x| eq(x.1)).map(|x| x.1)
@@ -196,7 +197,7 @@ where
     }
 }
 
-impl<BH> Default for StringIndex<BH> {
+impl<BH, C: LetterCase> Default for StringIndex<BH, C> {
     fn default() -> Self {
         Self::Packed(PackedIndex::empty())
     }
@@ -295,6 +296,10 @@ pub(crate) trait PackedKey: Copy {
     /// Packs a string such that different strings never have the same result, or returns `None` if it's too long.
     fn pack(key: &[u8]) -> Option<Self>;
 
+    /// Makes keys the same if they only differ by case and that doesn't matter.
+    #[must_use]
+    fn fold<C: LetterCase>(self) -> Self;
+
     fn hash_code(self, multipliers: Self::Multipliers) -> u64;
 
     /// Returns part of the hash code, along with the length if [`PackedKey::Stored`] lacks it.
@@ -318,6 +323,15 @@ impl PackedKey for Packed {
     #[inline]
     fn pack(key: &[u8]) -> Option<Self> {
         Self::new(key)
+    }
+
+    #[inline]
+    fn fold<C: LetterCase>(self) -> Self {
+        Self {
+            first: C::fold(self.first),
+            last: C::fold(self.last),
+            len: self.len,
+        }
     }
 
     #[inline]
@@ -360,6 +374,11 @@ impl PackedKey for Compact {
     #[inline]
     fn pack(key: &[u8]) -> Option<Self> {
         Packed::new(key).map(Self)
+    }
+
+    #[inline]
+    fn fold<C: LetterCase>(self) -> Self {
+        Self(self.0.fold::<C>())
     }
 
     #[inline]
@@ -424,6 +443,14 @@ impl PackedKey for WidePacked {
     }
 
     #[inline]
+    fn fold<C: LetterCase>(self) -> Self {
+        Self {
+            words: self.words.map(C::fold),
+            len: self.len,
+        }
+    }
+
+    #[inline]
     fn hash_code(self, multipliers: Self::Multipliers) -> u64 {
         let [a, b, c, d] = self.words;
         let [ma, mb, mc, md] = multipliers;
@@ -457,7 +484,7 @@ impl PackedKey for WidePacked {
 
 /// Finds short strings using copies of them.
 #[derive(Clone)]
-pub(crate) struct PackedIndex<P: PackedKey, V = ()> {
+pub(crate) struct PackedIndex<P: PackedKey, V = (), C = CaseSensitive> {
     displacements: Displacements,
 
     /// The tag of each entry, or empty if there are too few entries for this to be worth it.
@@ -467,11 +494,12 @@ pub(crate) struct PackedIndex<P: PackedKey, V = ()> {
     slots: Box<[(P::Stored, V)]>,
 
     multipliers: P::Multipliers,
+    letter_case: PhantomData<C>,
 }
 
-impl<P: PackedKey> PackedIndex<P> {
+impl<P: PackedKey, C: LetterCase> PackedIndex<P, (), C> {
     fn new(keys: &[&[u8]]) -> Option<(Self, Vec<u32>)> {
-        let keys: Vec<P> = keys.iter().map(|key| P::pack(key)).collect::<Option<_>>()?;
+        let keys: Vec<P> = keys.iter().map(|key| P::pack(key).map(P::fold::<C>)).collect::<Option<_>>()?;
         let hash_codes: Vec<u64> = keys.iter().map(|key| key.hash_code(P::MULTIPLIERS)).collect();
         let (displacements, order) = Displacements::new(&hash_codes)?;
         let keys = reorder(keys, &order);
@@ -484,23 +512,25 @@ impl<P: PackedKey> PackedIndex<P> {
             },
             slots: keys.iter().map(|key| (key.stored(), ())).collect(),
             multipliers: P::MULTIPLIERS,
+            letter_case: PhantomData,
         };
         Some((result, order))
     }
 
     /// Puts a value next to each key.
-    fn with_values<V>(self, values: Box<[V]>) -> PackedIndex<P, V> {
+    fn with_values<V>(self, values: Box<[V]>) -> PackedIndex<P, V, C> {
         assert_eq!(self.slots.len(), values.len(), "every key must have a value");
         PackedIndex {
             displacements: self.displacements,
             tags: self.tags,
             slots: self.slots.iter().zip(values).map(|(slot, value)| (slot.0, value)).collect(),
             multipliers: self.multipliers,
+            letter_case: PhantomData,
         }
     }
 }
 
-impl<V> PackedIndex<Compact, V> {
+impl<V, C: LetterCase> PackedIndex<Compact, V, C> {
     /// Creates an index which also contains the values.
     ///
     /// Also returns the keys in the order of the slots. Gives the entries back if the keys aren't suitable.
@@ -511,7 +541,7 @@ impl<V> PackedIndex<Compact, V> {
             return Err(entries);
         }
 
-        let Some((index, order)) = PackedIndex::<Compact>::new(&keys) else {
+        let Some((index, order)) = PackedIndex::<Compact, (), C>::new(&keys) else {
             return Err(entries);
         };
 
@@ -520,7 +550,7 @@ impl<V> PackedIndex<Compact, V> {
     }
 }
 
-impl<P: PackedKey, V> PackedIndex<P, V> {
+impl<P: PackedKey, V, C: LetterCase> PackedIndex<P, V, C> {
     pub(crate) const fn slots(&self) -> &[(P::Stored, V)] {
         &self.slots
     }
@@ -552,7 +582,7 @@ impl<P: PackedKey, V> PackedIndex<P, V> {
     #[inline]
     #[expect(unsafe_code, reason = "Indices are within bounds by construction")]
     fn candidate<const UNLIKELY: bool>(&self, key: &[u8]) -> Option<(P, usize, &P::Stored)> {
-        let key = P::pack(key)?;
+        let key = P::pack(key)?.fold::<C>();
         let hash_code = key.hash_code(self.multipliers);
         let index = self.displacements.index(hash_code);
 
@@ -576,7 +606,7 @@ impl<P: PackedKey, V> PackedIndex<P, V> {
     }
 }
 
-impl PackedIndex<Packed> {
+impl<C: LetterCase> PackedIndex<Packed, (), C> {
     fn empty() -> Self {
         // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "Only the length matters")]
         // no key ever has this length
@@ -592,6 +622,7 @@ impl PackedIndex<Packed> {
             tags: Box::default(),
             slots: Box::new([(unused, ())]),
             multipliers: MULTIPLIERS,
+            letter_case: PhantomData,
         }
     }
 }
@@ -631,20 +662,20 @@ impl WordsHasher {
     }
 
     #[inline]
-    fn hash(&self, key: &[u8]) -> u64 {
+    fn hash<C: LetterCase>(&self, key: &[u8]) -> u64 {
         // #[gamma::skip(expr.increment, tag = "equivalent", reason = "Any hash function works, as long as it is always the same one")]
         // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "Any hash function works, as long as it is always the same one")]
-        self.words(key).hash(self.multipliers)
+        self.words(key).fold::<C>().hash(self.multipliers)
     }
 }
 
 impl WordsHasher {
     /// Returns `None` if there are no words which tell the keys apart.
-    fn with_index(keys: &[&[u8]]) -> Option<(TaggedIndex, Self, Vec<u32>)> {
+    fn with_index<C: LetterCase>(keys: &[&[u8]]) -> Option<(TaggedIndex, Self, Vec<u32>)> {
         let min_len = keys.iter().map(|key| key.len()).min().unwrap_or_default();
         let spare = min_len.saturating_sub(WORD_LEN);
-        let common_prefix = common_len(keys.iter().map(|key| key.iter().copied()));
-        let common_suffix = common_len(keys.iter().map(|key| key.iter().rev().copied()));
+        let common_prefix = common_len(keys.iter().map(|key| key.iter().copied().map(C::fold_byte)));
+        let common_suffix = common_len(keys.iter().map(|key| key.iter().rev().copied().map(C::fold_byte)));
         let skip_first = common_prefix.min(spare);
         let skip_last = common_suffix.min(spare);
         let candidates = [
@@ -661,7 +692,7 @@ impl WordsHasher {
                 min_len: last.max(skip_first + WORD_LEN),
                 multipliers: MULTIPLIERS,
             };
-            let hash_codes: Vec<u64> = keys.iter().map(|key| hasher.hash(key)).collect();
+            let hash_codes: Vec<u64> = keys.iter().map(|key| hasher.hash::<C>(key)).collect();
             let (index, order) = TaggedIndex::new(&hash_codes)?;
             Some((index, hasher, order))
         })
@@ -686,6 +717,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::traits::Hasher as _;
     use alloc::format;
     use foldhash::fast::FixedState;
 
@@ -740,7 +772,7 @@ mod tests {
 
     fn check<BH: BuildHasher>(expected: &str, keys: &[String], bh: BH) {
         let bytes: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
-        let (index, order) = StringIndex::new(&bytes, bh);
+        let (index, order) = StringIndex::<_>::new(&bytes, bh);
         assert_eq!(kind(&index), expected, "{} keys like {:?}", keys.len(), keys.first());
         assert_eq!(order.is_some(), !keys.is_empty());
         check_index(
@@ -813,7 +845,7 @@ mod tests {
     #[test]
     fn keeps_values_next_to_keys() {
         let entries = |len: usize| (0..=len).map(|len| ("a".repeat(len), len)).collect::<Vec<_>>();
-        let index = |entries: Vec<(String, usize)>| PackedIndex::with_keys(entries, |key| key.as_bytes());
+        let index = |entries: Vec<(String, usize)>| PackedIndex::<Compact, _>::with_keys(entries, |key| key.as_bytes());
 
         let (mut index_of_15, keys) = index(entries(15)).ok().unwrap();
         for (i, key) in keys.iter().enumerate() {
@@ -878,8 +910,8 @@ mod tests {
     fn avoids_large_copies() {
         let keys: Vec<String> = (0..=MAX_WIDE_PACKED_KEYS).map(|i| format!("customer-{i:08}")).collect();
         let bytes: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
-        assert!(matches!(StringIndex::new(&bytes[1..], Constant).0, StringIndex::WidePacked(_)));
-        assert!(matches!(StringIndex::new(&bytes, Constant).0, StringIndex::Words(..)));
+        assert!(matches!(StringIndex::<_>::new(&bytes[1..], Constant).0, StringIndex::WidePacked(_)));
+        assert!(matches!(StringIndex::<_>::new(&bytes, Constant).0, StringIndex::Words(..)));
     }
 
     #[test]
@@ -918,7 +950,7 @@ mod tests {
         let bytes: Vec<&[u8]> = keys.iter().map(Vec::as_slice).collect();
         assert!(PackedIndex::<Packed>::new(&bytes).is_none());
 
-        let (index, order) = StringIndex::new(&bytes, Constant);
+        let (index, order) = StringIndex::<_>::new(&bytes, Constant);
         let bytes = reorder(bytes, &order.unwrap());
         for (i, key) in bytes.iter().enumerate() {
             assert_eq!(index.find::<false, _>(key, |index| bytes[index] == *key, |index| index), Some(i));
@@ -930,7 +962,7 @@ mod tests {
         let words = |make: &dyn Fn(usize) -> String| {
             let keys: Vec<String> = (0..100).map(make).collect();
             let bytes: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
-            WordsHasher::with_index(&bytes).map(|(_, x, _)| (x.skip_first, x.last, x.min_len))
+            WordsHasher::with_index::<CaseSensitive>(&bytes).map(|(_, x, _)| (x.skip_first, x.last, x.min_len))
         };
 
         // skips what all keys have in common
@@ -963,7 +995,7 @@ mod tests {
 
         // there's nothing left to skip
         assert_eq!(words(&|i| format!("{:02}a{:01$}", i, i + 1)), Some((0, 8, 8)));
-        assert!(WordsHasher::with_index(&[]).is_none());
+        assert!(WordsHasher::with_index::<CaseSensitive>(&[]).is_none());
 
         // the shortest key limits how much can be skipped
         assert_eq!(words(&|i| format!("--------------------{i}")), Some((13, 8, 21)));
@@ -1032,7 +1064,7 @@ mod tests {
         // this isn't supposed to happen, but there's no other way to make every hasher fail
         for len in [5, 25, 50] {
             let key = vec![b'a'; len];
-            let (index, order) = StringIndex::new(&[&key, &key], Constant);
+            let (index, order) = StringIndex::<_>::new(&[&key, &key], Constant);
             assert_eq!(kind(&index), "sorted");
             assert_eq!(order, None);
             assert_eq!(index.find::<false, _>(&key, |_| true, |index| index), Some(0));

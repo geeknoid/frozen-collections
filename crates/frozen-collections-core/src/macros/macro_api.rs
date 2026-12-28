@@ -55,6 +55,16 @@ impl MacroOptions {
         fz_map_macro(args, MacroKind::String, self)
     }
 
+    /// Implementation logic for the `fz_case_insensitive_ascii_string_map!` macro.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+    /// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
+    pub fn fz_case_insensitive_ascii_string_map(self, args: TokenStream) -> syn::Result<TokenStream> {
+        fz_map_macro(args, MacroKind::CaseInsensitiveAsciiString, self)
+    }
+
     /// Implementation logic for the `fz_hash_set!` macro.
     ///
     /// # Errors
@@ -83,6 +93,16 @@ impl MacroOptions {
     /// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
     pub fn fz_string_set(self, args: TokenStream) -> syn::Result<TokenStream> {
         fz_set_macro(args, MacroKind::String, self)
+    }
+
+    /// Implementation logic for the `fz_case_insensitive_ascii_string_set!` macro.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+    /// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
+    pub fn fz_case_insensitive_ascii_string_set(self, args: TokenStream) -> syn::Result<TokenStream> {
+        fz_set_macro(args, MacroKind::CaseInsensitiveAsciiString, self)
     }
 }
 
@@ -114,6 +134,16 @@ pub fn fz_ordered_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
 /// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
 pub fn fz_string_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
     MacroOptions::DEFAULT.fz_string_map(args)
+}
+
+/// Implementation logic for the `fz_case_insensitive_ascii_string_map!` macro.
+///
+/// # Errors
+///
+/// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+/// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
+pub fn fz_case_insensitive_ascii_string_map_macro(args: TokenStream) -> syn::Result<TokenStream> {
+    MacroOptions::DEFAULT.fz_case_insensitive_ascii_string_map(args)
 }
 
 /// Implementation logic for the `fz_scalar_map!` macro.
@@ -154,6 +184,16 @@ pub fn fz_ordered_set_macro(args: TokenStream) -> syn::Result<TokenStream> {
 /// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
 pub fn fz_string_set_macro(args: TokenStream) -> syn::Result<TokenStream> {
     MacroOptions::DEFAULT.fz_string_set(args)
+}
+
+/// Implementation logic for the `fz_case_insensitive_ascii_string_set!` macro.
+///
+/// # Errors
+///
+/// Fails if the input is malformed, if it's empty and doesn't specify the types to use, if there's a literal
+/// which can't be used as a key, if numeric literals have different types, or if any keys are literal numbers.
+pub fn fz_case_insensitive_ascii_string_set_macro(args: TokenStream) -> syn::Result<TokenStream> {
+    MacroOptions::DEFAULT.fz_case_insensitive_ascii_string_set(args)
 }
 
 /// Implementation logic for the `fz_scalar_set!` macro.

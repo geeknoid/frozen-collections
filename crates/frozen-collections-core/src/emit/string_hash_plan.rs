@@ -5,15 +5,34 @@ use crate::analyzers::{
     find_perfect_hash, find_unique_subslices, has_collisions,
 };
 use crate::hash_tables::{HashTable, InlineLayout, MAX_INLINE_LAYOUT_KEYS, find_inline_layout};
-use crate::hashers::{BytesHasher, StableState, hash_byte_slice};
+use crate::hashers::{CaseInsensitiveState, StableState, hash_byte_slice};
 use crate::traits::{Hasher, LargeCollection};
 use crate::utils::{DeduppedVec, byte_at};
 
 #[cfg(not(feature = "std"))]
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 /// Where to start looking for seeds, such that the same keys always produce the same code.
 pub(super) const SEED: u64 = 0x_dead_beef;
+
+/// Whether upper and lower case letters are the same.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum LetterCase {
+    Sensitive,
+
+    /// ASCII letters are hashed as if they were lowercase.
+    InsensitiveAscii,
+}
+
+impl LetterCase {
+    /// Hashes part of a key the way generated code does.
+    fn hash(self, seed: u64, bytes: &[u8]) -> u64 {
+        match self {
+            Self::Sensitive => hash_byte_slice(&StableState::with_seed(seed), bytes),
+            Self::InsensitiveAscii => hash_byte_slice(&CaseInsensitiveState::with_seed(seed), bytes),
+        }
+    }
+}
 
 /// How to hash a fixed set of string keys.
 pub(super) struct StringHashPlan {
@@ -24,6 +43,8 @@ pub(super) struct StringHashPlan {
 
     pub(super) seed: u64,
 
+    letter_case: LetterCase,
+
     /// The number of hash slots which avoids all collisions, if there is one.
     pub(super) num_hash_slots: Option<usize>,
 
@@ -32,7 +53,10 @@ pub(super) struct StringHashPlan {
 }
 
 impl StringHashPlan {
-    pub(super) fn new(keys: &[&[u8]], seed: u64) -> Self {
+    /// Finds out how to hash the given keys.
+    ///
+    /// These must be lowercase if the case of letters doesn't matter.
+    pub(super) fn new(keys: &[&[u8]], seed: u64, letter_case: LetterCase) -> Self {
         // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
         // #[gamma::skip(expr.increment, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
         let bh = StableState::with_seed(seed);
@@ -41,7 +65,7 @@ impl StringHashPlan {
         // #[gamma::skip(logical.and_remove_right, tag = "equivalent", reason = "find_perfect_hash checks the number of keys as well, this just avoids needless work")]
         if analysis != SliceKeyAnalysisResult::Length
             && keys.len() <= MAX_PERFECT_HASH_KEYS
-            && let Some(plan) = Self::find_perfect(keys, seed)
+            && let Some(plan) = Self::find_perfect(keys, seed, letter_case)
         {
             return plan;
         }
@@ -51,6 +75,7 @@ impl StringHashPlan {
             // #[gamma::skip(option.none_to_some, tag = "equivalent", reason = "positions are replaced below when the analysis result is General, and ignored otherwise")]
             positions: None,
             seed,
+            letter_case,
             num_hash_slots: None,
             layout: None,
         };
@@ -59,9 +84,7 @@ impl StringHashPlan {
             plan.positions = find_byte_positions(keys);
 
             if plan.positions.is_none()
-                && let Some(perfect) = find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
-                    BytesHasher::new(StableState::with_seed(seed)).hash_one(keys[i])
-                })
+                && let Some(perfect) = find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| letter_case.hash(seed, keys[i]))
             {
                 // we need to hash whole keys, but at least there won't be any collisions
                 plan.seed = perfect.seed;
@@ -72,7 +95,7 @@ impl StringHashPlan {
         // #[gamma::skip(logical.and_remove_left, tag = "equivalent", reason = "find_inline_layout checks the number of keys as well, this just avoids needless work")]
         if keys.len() <= MAX_INLINE_LAYOUT_KEYS
             && has_collisions(&plan.hash_codes(keys), plan.num_hash_slots)
-            && let Some(plan) = Self::find_perfect_layout(keys, seed)
+            && let Some(plan) = Self::find_perfect_layout(keys, seed, letter_case)
         {
             return plan;
         }
@@ -84,6 +107,7 @@ impl StringHashPlan {
                 analysis: SliceKeyAnalysisResult::General,
                 positions: None,
                 seed,
+                letter_case,
                 num_hash_slots: None,
                 layout: None,
             };
@@ -93,27 +117,36 @@ impl StringHashPlan {
     }
 
     fn hash_codes(&self, keys: &[&[u8]]) -> Vec<u64> {
-        keys.iter()
-            .map(|key| Self::hash(&self.analysis, self.positions, self.seed, key))
-            .collect()
+        keys.iter().map(|key| self.hash(key)).collect()
     }
 
     /// Hashes a key the way generated code does.
-    fn hash(analysis: &SliceKeyAnalysisResult, positions: Option<([usize; 4], usize, u64)>, seed: u64, key: &[u8]) -> u64 {
-        let bh = StableState::with_seed(seed);
+    pub(super) fn hash(&self, key: &[u8]) -> u64 {
+        Self::hash_with(&self.analysis, self.positions, self.seed, self.letter_case, key)
+    }
+
+    fn hash_with(
+        analysis: &SliceKeyAnalysisResult,
+        positions: Option<([usize; 4], usize, u64)>,
+        seed: u64,
+        letter_case: LetterCase,
+        key: &[u8],
+    ) -> u64 {
         match analysis {
-            SliceKeyAnalysisResult::LeftHandSubslice(range) => hash_byte_slice(&bh, &key[range.clone()]),
-            SliceKeyAnalysisResult::RightHandSubslice(range) => hash_byte_slice(&bh, &key[key.len() - range.end..key.len() - range.start]),
+            SliceKeyAnalysisResult::LeftHandSubslice(range) => letter_case.hash(seed, &key[range.clone()]),
+            SliceKeyAnalysisResult::RightHandSubslice(range) => {
+                letter_case.hash(seed, &key[key.len() - range.end..key.len() - range.start])
+            }
             SliceKeyAnalysisResult::Length => key.len() as u64,
             SliceKeyAnalysisResult::General => match positions {
                 Some((positions, count, mul)) => hash_byte_positions(key, &positions[..count], mul),
-                None => BytesHasher::new(bh).hash_one(key),
+                None => letter_case.hash(seed, key),
             },
         }
     }
 
     /// Looks for the cheapest way to hash the keys which tells all of them apart, and lays out a perfect hash table.
-    fn find_perfect_layout(keys: &[&[u8]], seed: u64) -> Option<Self> {
+    fn find_perfect_layout(keys: &[&[u8]], seed: u64, letter_case: LetterCase) -> Option<Self> {
         // #[gamma::skip(expr.increment, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
         // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
         let analysis = find_unique_subslices(keys, &StableState::with_seed(seed));
@@ -126,20 +159,21 @@ impl StringHashPlan {
         };
 
         let with_multiplier = |seed| positions.map(|(positions, count)| (positions, count, seed | 1));
-        let hash = |seed, i: usize| Self::hash(&analysis, with_multiplier(seed), seed, keys[i]);
+        let hash = |seed, i: usize| Self::hash_with(&analysis, with_multiplier(seed), seed, letter_case, keys[i]);
         let layout = find_inline_layout(keys.len(), seed, hash)?;
 
         Some(Self {
             positions: with_multiplier(layout.seed),
             analysis,
             seed: layout.seed,
+            letter_case,
             num_hash_slots: None,
             layout: Some(layout),
         })
     }
 
     /// Looks for a way to hash the keys which doesn't produce any collisions.
-    fn find_perfect(keys: &[&[u8]], seed: u64) -> Option<Self> {
+    fn find_perfect(keys: &[&[u8]], seed: u64, letter_case: LetterCase) -> Option<Self> {
         // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
         // #[gamma::skip(expr.increment, tag = "equivalent", reason = "the analysis only uses hashes to compare subslices, so any seed gives the same result")]
         let analysis = find_unique_subslices(keys, &StableState::with_seed(seed));
@@ -147,12 +181,12 @@ impl StringHashPlan {
 
         let PerfectHash { seed, num_hash_slots } = match &analysis {
             SliceKeyAnalysisResult::LeftHandSubslice(range) => find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
-                hash_byte_slice(&StableState::with_seed(seed), &keys[i][range.clone()])
+                letter_case.hash(seed, &keys[i][range.clone()])
             }),
 
             SliceKeyAnalysisResult::RightHandSubslice(range) => find_perfect_hash(keys.len(), seed, Effort::COMPILE_TIME, |seed, i| {
                 let key = keys[i];
-                hash_byte_slice(&StableState::with_seed(seed), &key[key.len() - range.end..key.len() - range.start])
+                letter_case.hash(seed, &key[key.len() - range.end..key.len() - range.start])
             }),
 
             SliceKeyAnalysisResult::General | SliceKeyAnalysisResult::Length => {
@@ -169,9 +203,16 @@ impl StringHashPlan {
             analysis,
             positions,
             seed,
+            letter_case,
             num_hash_slots: Some(num_hash_slots),
             layout: None,
         })
+    }
+}
+
+impl Hasher<String> for StringHashPlan {
+    fn hash_one(&self, value: &String) -> u64 {
+        self.hash(value.as_bytes())
     }
 }
 
@@ -195,15 +236,26 @@ fn has_clumps(hash_codes: Vec<u64>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hashers::BytesHasher;
     use crate::hashers::{LeftRangeHasher, RightRangeHasher};
     #[cfg(not(feature = "std"))]
     use alloc::format;
     use core::hash::BuildHasher;
     use std::collections::{BTreeSet, HashSet};
 
+    #[test]
+    fn hashes_like_generated_code() {
+        let key = b"Content-Type";
+        let sensitive = hash_byte_slice(&StableState::with_seed(7), key);
+        let insensitive = hash_byte_slice(&CaseInsensitiveState::with_seed(7), key);
+        assert_ne!(sensitive, insensitive);
+        assert_eq!(LetterCase::Sensitive.hash(7, key), sensitive);
+        assert_eq!(LetterCase::InsensitiveAscii.hash(7, key), insensitive);
+    }
+
     fn plan_for(keys: &[String], seed: u64) -> StringHashPlan {
         let keys: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
-        let plan = StringHashPlan::new(&keys, seed);
+        let plan = StringHashPlan::new(&keys, seed, LetterCase::Sensitive);
 
         if plan.num_hash_slots.is_none() && plan.layout.is_none() {
             assert_eq!(plan.seed, seed);
@@ -330,7 +382,7 @@ mod tests {
         assert!(plan.positions.is_some());
         assert!(plan.layout.is_none());
         let slices: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
-        assert!(StringHashPlan::find_perfect_layout(&slices, 1).is_none());
+        assert!(StringHashPlan::find_perfect_layout(&slices, 1, LetterCase::Sensitive).is_none());
 
         keys.truncate(MAX_INLINE_LAYOUT_KEYS);
         assert!(plan_for(&keys, 1).layout.is_some());
@@ -393,7 +445,7 @@ mod tests {
         let analysis = analyze_slice_keys(keys.iter().copied(), &StableState::with_seed(SEED));
         assert_eq!(analysis, SliceKeyAnalysisResult::LeftHandSubslice(0..4));
 
-        let plan = StringHashPlan::new(&keys, SEED);
+        let plan = StringHashPlan::new(&keys, SEED, LetterCase::Sensitive);
         assert_eq!(plan.analysis, SliceKeyAnalysisResult::General);
         assert!(plan.positions.is_none() && plan.num_hash_slots.is_none() && plan.layout.is_none());
         assert!(!has_clumps(plan.hash_codes(&keys)));
@@ -402,7 +454,7 @@ mod tests {
         let mut keys: Vec<&[u8]> = keys.into_iter().filter(|key| !key.starts_with(b"same")).collect();
         let more: Vec<String> = (20_000..21_000).map(|i| format!("{i:04x}-same")).collect();
         keys.extend(more.iter().map(String::as_bytes));
-        let plan = StringHashPlan::new(&keys, SEED);
+        let plan = StringHashPlan::new(&keys, SEED, LetterCase::Sensitive);
         assert_eq!(plan.analysis, SliceKeyAnalysisResult::LeftHandSubslice(0..4));
     }
 }
