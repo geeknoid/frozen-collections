@@ -527,6 +527,19 @@ mod tests {
             );
         }
 
+        // types we don't know aren't hashed
+        for (ty, implementation) in [("isize", "InlineHashSet"), ("KeyAlias", "InlineEytzingerSearchSet")] {
+            let entries = (0..10)
+                .map(|i| Entry {
+                    key: parse_str(&(i * i * 100_000).to_string()).unwrap(),
+                    value: None,
+                })
+                .collect();
+            let emitter = CollectionEmitter::new(&parse_str(ty).unwrap());
+            let tokens = process(Payload { entries }, emitter, MacroKind::Scalar).unwrap().to_string();
+            assert!(tokens.contains(implementation), "{ty}: {tokens}");
+        }
+
         // Qualified primitive paths resolve directly to their primitive scalar type
         for ty in [parse_quote!(::core::primitive::i8), parse_quote!(std::primitive::i16)] {
             let emitter = CollectionEmitter::new(&ty)

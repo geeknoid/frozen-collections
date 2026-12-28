@@ -252,6 +252,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn default_table_is_empty() {
+        let table = HashTable::<u64, SmallCollection>::default();
+        assert_eq!(table.mask, 0);
+        assert_eq!(table.slots.len(), 2);
+        assert!(table.entries.is_empty());
+    }
+
     #[cfg(any(feature = "emit", feature = "macros"))]
     #[test]
     fn has_collisions_distinguishes_colliding_and_unique_tables() {

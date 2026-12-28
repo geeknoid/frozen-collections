@@ -414,6 +414,15 @@ mod tests {
     }
 
     #[test]
+    fn unsuitable_subslices_are_rejected() {
+        // Going by the start, the first two are the same. Going by the end, the first and the last are.
+        let keys: [&[u8]; 3] = [b"Xaaa", b"Xaaaa", b"XXaaa"];
+        let analyze = |collisions| analyze_subslices(&keys, &RandomState::default(), collisions);
+        assert_eq!(analyze(0), SliceKeyAnalysisResult::General);
+        assert_eq!(analyze(1), SliceKeyAnalysisResult::LeftHandSubslice(1..2));
+    }
+
+    #[test]
     fn empty_subslices() {
         let keys: &[&[u8]] = &[];
         assert_eq!(analyze_subslices(keys, &RandomState::default(), 0), SliceKeyAnalysisResult::General);

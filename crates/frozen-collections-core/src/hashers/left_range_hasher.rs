@@ -31,6 +31,7 @@ where
         if value.len() < self.range.end {
             // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
             cold();
+            // #[gamma::skip(return_value.default, tag = "equivalent", reason = "the default is zero")]
             return 0;
         }
 

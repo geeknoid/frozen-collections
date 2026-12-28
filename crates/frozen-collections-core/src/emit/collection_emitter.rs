@@ -1114,7 +1114,8 @@ mod tests {
             let mut inferred = CollectionEmitter::new_with_inferred_key_type();
             inferred.use_compact_str = use_compact_str;
             assert_eq!(emit(inferred.clone(), 3).contains(":: ScanSet"), !use_compact_str);
-            assert!(emit(inferred, 4).contains(":: FzStringSet"));
+            let code = emit(inferred, 4);
+            assert!(code.contains(":: FzStringSet") && !code.contains(":: from (["), "{code}");
         }
 
         #[cfg(feature = "compact_str")]
