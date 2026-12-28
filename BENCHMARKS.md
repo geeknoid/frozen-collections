@@ -6,104 +6,332 @@ Generated directly from the `metabench` suite by `scripts/perf_report.rs`. Do no
 
 - [Overview](#overview)
 - [Environment](#environment)
-- [Benchmark Results](#benchmark-results)
-  - [dense_scalar](#dense_scalar)
-  - [sparse_scalar](#sparse_scalar)
-  - [random_scalar](#random_scalar)
-  - [random_string](#random_string)
-  - [prefixed_string](#prefixed_string)
-  - [hashed](#hashed)
-  - [ordered](#ordered)
+- [Keys Known at Compile Time](#keys-known-at-compile-time)
+  - [HTTP Methods](#http-methods)
+  - [Rust Keywords](#rust-keywords)
+  - [HTTP Headers](#http-headers)
+  - [Country Codes](#country-codes)
+  - [HTTP Status Codes](#http-status-codes)
+  - [Three Structs](#three-structs)
+  - [Three Ordered Structs](#three-ordered-structs)
+- [Keys Known at Runtime](#keys-known-at-runtime)
+  - [Consecutive Integers](#consecutive-integers)
+  - [Integers With Gaps](#integers-with-gaps)
+  - [Random Integers](#random-integers)
+  - [Words](#words)
+  - [Identifiers](#identifiers)
+  - [Structs](#structs)
+  - [Ordered Structs](#ordered-structs)
+- [Dependent Lookups](#dependent-lookups)
+  - [Dependent: Random Integers](#dependent-random-integers)
+  - [Dependent: Words](#dependent-words)
+  - [Dependent: Structs](#dependent-structs)
 
 ## Overview
 
-These benchmarks compare the lookup cost of `frozen-collections` against the canonical Rust standard library collections (`std::collections::HashSet` with its default SipHash hasher, `HashSet` with `foldhash`, and `std::collections::BTreeSet`).
+These benchmarks show what a lookup costs in the maps of `frozen-collections`, compared to the standard library's maps. Sets use the same algorithms, but aren't measured here.
 
-Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the percentage of what the canonical standard collection in the first column needs. For example, 25% means a quarter of the instructions. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across runs (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.
+Every cell shows **time / instructions (difference)**:
 
-Every case probes `N` present keys and `N` absent keys (50% hit rate). Collection construction and probe setup run outside the measured region.
+- **Time** is the average number of nanoseconds per lookup. Lower is better.
+- **Instructions** (`Ir`) is the average number of CPU instructions per lookup, as counted by Callgrind. Unlike times, they hardly change between runs, which makes them good at showing whether the code itself got better. They don't include the cost of wrongly predicted branches or of waiting for memory, so a map can execute more instructions and still be faster.
+- **Difference** compares the **time** to that of the baseline. For example, -25% means that a lookup takes a quarter less time, and +100% means that it takes twice as long. The baseline is `HashMap` with the `foldhash` hasher, or `BTreeMap` for ordered maps. Times vary between runs, so differences of less than about 10% are noise, and even larger ones can be with 100,000 entries.
+
+`HashMap` without further qualification uses the standard library's default hasher, which is slower but resists attacks with colliding keys.
+
+**Found** is the percentage of lookups whose key is in the map. The others look for similar keys which aren't. Every benchmark looks up 262,144 keys in random order, which is too many for the CPU to memorize the results, and reads the values it finds. Creating the maps isn't included.
 
 ## Environment
 
 - **Rust toolchain:** `rustc 1.101.0 (4fe83d837 2026-12-22)` (`cargo 1.101.0 (6b5fa4792 2026-12-16)`); target `aarch64-unknown-linux-gnu`
-- **Measurement tools:** `valgrind-3.26.0`, `gungraun-runner 0.20.0`
+- **Measurement tools:** Criterion, `valgrind-3.26.0`, `gungraun-runner 0.20.0`
 
-## Benchmark Results
+## Keys Known at Compile Time
 
-### dense_scalar
+These maps are created by macros, from keys that are literals unless noted otherwise. The runtime types are shown for comparison.
 
-Scalar sets whose keys form a contiguous integer range.
+### HTTP Methods
 
-| Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzScalarSet` | `fz_scalar_set` |
+The 9 standard HTTP methods. Missing keys are WebDAV methods.
+
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzStringMap` | `fz_string_map!` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 131.7 Ir (100%) | 39.3 Ir (30%) | 28.5 Ir (22%) | 16.0 Ir (12%) |
-| `16` | 32 | 125.8 Ir (100%) | 37.6 Ir (30%) | 23.2 Ir (18%) | 13.8 Ir (11%) |
-| `256` | 512 | 126.0 Ir (100%) | 35.2 Ir (28%) | 22.1 Ir (18%) | 14.6 Ir (12%) |
-| `1000` | 2,000 | 125.0 Ir (100%) | 35.3 Ir (28%) | 22.0 Ir (18%) | 14.5 Ir (12%) |
+| 9 | 100% | 14.5 ns / 223 Ir (+148%) | 5.9 ns / 115 Ir (baseline) | 4.0 ns / 58 Ir (-32%) | 3.4 ns / 40 Ir (-42%) |
+| 9 | 50% | 17.3 ns / 201 Ir (+88%) | 9.2 ns / 96 Ir (baseline) | 7.7 ns / 57 Ir (-16%) | 6.5 ns / 30 Ir (-30%) |
+| 9 | 0% | 13.3 ns / 179 Ir (+271%) | 3.6 ns / 77 Ir (baseline) | 2.8 ns / 55 Ir (-23%) | 2.8 ns / 20 Ir (-23%) |
 
-### sparse_scalar
+### Rust Keywords
 
-Scalar sets whose keys form a non-contiguous integer range.
+Rust's keywords. Missing keys are common identifiers.
 
-| Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzScalarSet` | `fz_scalar_set` |
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzStringMap` | `fz_string_map!` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 131.7 Ir (100%) | 39.3 Ir (30%) | 30.0 Ir (23%) | 19.5 Ir (15%) |
-| `16` | 32 | 125.8 Ir (100%) | 35.8 Ir (28%) | 24.7 Ir (20%) | 16.5 Ir (13%) |
-| `256` | 512 | 125.0 Ir (100%) | 35.5 Ir (28%) | 23.6 Ir (19%) | 18.2 Ir (15%) |
-| `1000` | 2,000 | 125.1 Ir (100%) | 35.3 Ir (28%) | 23.5 Ir (19%) | 17.6 Ir (14%) |
+| 52 | 100% | 15.4 ns / 218 Ir (+109%) | 7.4 ns / 115 Ir (baseline) | 4.2 ns / 59 Ir (-43%) | 3.9 ns / 48 Ir (-48%) |
+| 52 | 50% | 22.6 ns / 203 Ir (+80%) | 12.6 ns / 100 Ir (baseline) | 8.0 ns / 57 Ir (-36%) | 6.8 ns / 39 Ir (-46%) |
+| 52 | 0% | 19.1 ns / 183 Ir (+107%) | 9.2 ns / 85 Ir (baseline) | 3.4 ns / 55 Ir (-63%) | 3.6 ns / 29 Ir (-61%) |
 
-### random_scalar
+### HTTP Headers
 
-Scalar sets whose keys are randomly distributed across `i32`.
+Common HTTP headers. Missing keys are less common headers.
 
-| Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzScalarSet` | `fz_scalar_set` |
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzStringMap` | `fz_string_map!` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 131.7 Ir (100%) | 39.3 Ir (30%) | 44.0 Ir (33%) | 17.7 Ir (13%) |
-| `16` | 32 | 125.8 Ir (100%) | 35.8 Ir (28%) | 38.7 Ir (31%) | 15.7 Ir (12%) |
-| `256` | 512 | 125.4 Ir (100%) | 35.3 Ir (28%) | 40.5 Ir (32%) | 18.8 Ir (15%) |
-| `1000` | 2,000 | 124.9 Ir (100%) | 35.4 Ir (28%) | 39.7 Ir (32%) | 20.7 Ir (17%) |
+| 61 | 100% | 17.8 ns / 239 Ir (+134%) | 7.6 ns / 118 Ir (baseline) | 5.3 ns / 81 Ir (-30%) | 4.9 ns / 56 Ir (-36%) |
+| 61 | 50% | 20.5 ns / 223 Ir (+116%) | 9.5 ns / 98 Ir (baseline) | 7.8 ns / 73 Ir (-18%) | 8.0 ns / 45 Ir (-16%) |
+| 61 | 0% | 15.5 ns / 207 Ir (+282%) | 4.0 ns / 79 Ir (baseline) | 3.5 ns / 66 Ir (-15%) | 3.1 ns / 34 Ir (-22%) |
 
-### random_string
+### Country Codes
 
-String sets whose keys are random lowercase ASCII strings.
+The two-letter ISO 3166-1 country codes. Missing keys are all other pairs of letters.
 
-| Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzStringSet` | `fz_string_set` |
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzStringMap` | `fz_string_map!` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 222.3 Ir (100%) | 91.0 Ir (41%) | 109.5 Ir (49%) | 53.7 Ir (24%) |
-| `16` | 32 | 215.2 Ir (100%) | 87.1 Ir (40%) | 113.3 Ir (53%) | 43.9 Ir (20%) |
-| `256` | 512 | 214.2 Ir (100%) | 87.4 Ir (41%) | 108.3 Ir (51%) | 46.6 Ir (22%) |
-| `1000` | 2,000 | 213.8 Ir (100%) | 86.9 Ir (41%) | 108.5 Ir (51%) | 47.0 Ir (22%) |
+| 249 | 100% | 10.8 ns / 210 Ir (+121%) | 4.9 ns / 112 Ir (baseline) | 2.8 ns / 60 Ir (-43%) | 2.2 ns / 44 Ir (-55%) |
+| 249 | 50% | 16.4 ns / 195 Ir (+69%) | 9.7 ns / 97 Ir (baseline) | 8.7 ns / 59 Ir (-11%) | 5.3 ns / 37 Ir (-46%) |
+| 249 | 0% | 9.0 ns / 180 Ir (+150%) | 3.6 ns / 82 Ir (baseline) | 2.5 ns / 57 Ir (-31%) | 1.8 ns / 31 Ir (-51%) |
 
-### prefixed_string
+### HTTP Status Codes
 
-String sets whose keys share a common `Color-` prefix.
+Standard HTTP status codes, as `i32`. Missing keys are the unused codes from 100 to 599.
 
-| Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzStringSet` | `fz_string_set` |
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzScalarMap` | `fz_scalar_map!` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 233.3 Ir (100%) | 105.7 Ir (45%) | 110.3 Ir (47%) | 53.5 Ir (23%) |
-| `16` | 32 | 226.3 Ir (100%) | 98.2 Ir (43%) | 113.8 Ir (50%) | 44.5 Ir (20%) |
-| `256` | 512 | 227.2 Ir (100%) | 95.7 Ir (42%) | 108.5 Ir (48%) | 46.9 Ir (21%) |
-| `1000` | 2,000 | 226.4 Ir (100%) | 95.3 Ir (42%) | 108.7 Ir (48%) | 47.2 Ir (21%) |
+| 61 | 100% | 4.5 ns / 126 Ir (+164%) | 1.7 ns / 36 Ir (baseline) | 1.3 ns / 27 Ir (-24%) | 1.1 ns / 22 Ir (-37%) |
+| 61 | 50% | 9.9 ns / 124 Ir (+63%) | 6.1 ns / 33 Ir (baseline) | 4.5 ns / 24 Ir (-25%) | 4.1 ns / 19 Ir (-33%) |
+| 61 | 0% | 4.4 ns / 120 Ir (+208%) | 1.4 ns / 29 Ir (baseline) | 0.8 ns / 21 Ir (-43%) | 0.7 ns / 16 Ir (-50%) |
 
-### hashed
+### Three Structs
 
-Sets of composite `Record { name: String, age: i32 }` keys.
+Keys of type `Record { name: String, age: i32 }`, which aren't literals. With more than 3 such keys, `fz_hash_map!` creates an `FzHashMap`.
 
-| Size | Probes | `HashSet(classic)` | `HashSet(foldhash)` | `FzHashSet` | `fz_hash_set` |
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzHashMap` | `fz_hash_map!` |
 |---:|---:|---:|---:|---:|---:|
-| `3` | 6 | 285.3 Ir (100%) | 82.0 Ir (29%) | 93.7 Ir (33%) | 93.7 Ir (33%) |
-| `16` | 32 | 267.3 Ir (100%) | 75.7 Ir (28%) | 87.7 Ir (33%) | 87.7 Ir (33%) |
-| `256` | 512 | 262.6 Ir (100%) | 74.4 Ir (28%) | 86.3 Ir (33%) | 86.3 Ir (33%) |
-| `1000` | 2,000 | 262.8 Ir (100%) | 74.8 Ir (28%) | 86.3 Ir (33%) | 86.3 Ir (33%) |
+| 3 | 100% | 13.1 ns / 279 Ir (+61%) | 8.1 ns / 108 Ir (baseline) | 7.8 ns / 86 Ir (-4%) | 7.9 ns / 91 Ir (-3%) |
+| 3 | 50% | 16.0 ns / 259 Ir (+58%) | 10.1 ns / 84 Ir (baseline) | 10.8 ns / 66 Ir (+6%) | 10.3 ns / 69 Ir (+2%) |
+| 3 | 0% | 10.8 ns / 239 Ir (+162%) | 4.1 ns / 59 Ir (baseline) | 3.9 ns / 45 Ir (-5%) | 4.1 ns / 46 Ir (+1%) |
 
-### ordered
+### Three Ordered Structs
 
-Ordered sets of composite `Record { name: String, age: i32 }` keys.
+The same keys in ordered maps. With more than 3 such keys, `fz_ordered_map!` creates an `FzOrderedMap`.
 
-| Size | Probes | `BTreeSet` | `FzOrderedSet` | `fz_ordered_set` |
+| Entries | Found | `BTreeMap` | `FzOrderedMap` | `fz_ordered_map!` |
 |---:|---:|---:|---:|---:|
-| `3` | 6 | 130.5 Ir (100%) | 123.8 Ir (95%) | 123.8 Ir (95%) |
-| `16` | 32 | 298.3 Ir (100%) | 203.6 Ir (68%) | 203.6 Ir (68%) |
-| `256` | 512 | 631.0 Ir (100%) | 531.4 Ir (84%) | 531.4 Ir (84%) |
-| `1000` | 2,000 | 781.8 Ir (100%) | 680.9 Ir (87%) | 680.9 Ir (87%) |
+| 3 | 100% | 11.6 ns / 121 Ir (baseline) | 10.1 ns / 81 Ir (-13%) | 7.9 ns / 60 Ir (-32%) |
+| 3 | 50% | 15.7 ns / 132 Ir (baseline) | 12.8 ns / 74 Ir (-19%) | 10.5 ns / 52 Ir (-34%) |
+| 3 | 0% | 14.3 ns / 144 Ir (baseline) | 9.8 ns / 67 Ir (-31%) | 7.7 ns / 44 Ir (-46%) |
 
+## Keys Known at Runtime
+
+The standard hash map's table is about half full with 1,000 entries, which suits it well, and nearly full with 1,750.
+
+### Consecutive Integers
+
+`i32` keys starting at 0. Missing keys are right below and above them.
+
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzScalarMap` |
+|---:|---:|---:|---:|---:|
+| 10 | 100% | 4.5 ns / 126 Ir (+159%) | 1.7 ns / 36 Ir (baseline) | 0.9 ns / 22 Ir (-50%) |
+| 10 | 50% | 11.1 ns / 123 Ir (+93%) | 5.7 ns / 33 Ir (baseline) | 3.4 ns / 19 Ir (-41%) |
+| 10 | 0% | 4.4 ns / 120 Ir (+293%) | 1.1 ns / 29 Ir (baseline) | 0.6 ns / 16 Ir (-51%) |
+| 100 | 100% | 5.4 ns / 127 Ir (+218%) | 1.7 ns / 36 Ir (baseline) | 0.9 ns / 22 Ir (-49%) |
+| 100 | 50% | 12.7 ns / 128 Ir (+89%) | 6.7 ns / 34 Ir (baseline) | 3.3 ns / 19 Ir (-51%) |
+| 100 | 0% | 12.1 ns / 130 Ir (+191%) | 4.2 ns / 32 Ir (baseline) | 0.6 ns / 16 Ir (-86%) |
+| 1,000 | 100% | 4.8 ns / 126 Ir (+156%) | 1.9 ns / 36 Ir (baseline) | 0.9 ns / 22 Ir (-54%) |
+| 1,000 | 50% | 10.2 ns / 123 Ir (+64%) | 6.2 ns / 33 Ir (baseline) | 3.3 ns / 19 Ir (-46%) |
+| 1,000 | 0% | 4.6 ns / 121 Ir (+207%) | 1.5 ns / 30 Ir (baseline) | 0.6 ns / 16 Ir (-63%) |
+| 1,750 | 100% | 6.4 ns / 128 Ir (+173%) | 2.3 ns / 37 Ir (baseline) | 0.9 ns / 22 Ir (-63%) |
+| 1,750 | 50% | 15.9 ns / 136 Ir (+49%) | 10.7 ns / 38 Ir (baseline) | 3.3 ns / 19 Ir (-69%) |
+| 1,750 | 0% | 15.6 ns / 139 Ir (+72%) | 9.1 ns / 39 Ir (baseline) | 0.6 ns / 16 Ir (-94%) |
+| 10,000 | 100% | 5.0 ns / 126 Ir (+151%) | 2.0 ns / 36 Ir (baseline) | 0.9 ns / 22 Ir (-54%) |
+| 10,000 | 50% | 10.9 ns / 124 Ir (+67%) | 6.5 ns / 34 Ir (baseline) | 3.4 ns / 19 Ir (-48%) |
+| 10,000 | 0% | 5.8 ns / 122 Ir (+134%) | 2.5 ns / 31 Ir (baseline) | 0.6 ns / 16 Ir (-75%) |
+| 100,000 | 100% | 8.2 ns / 127 Ir (+161%) | 3.1 ns / 37 Ir (baseline) | 1.3 ns / 22 Ir (-57%) |
+| 100,000 | 50% | 14.9 ns / 128 Ir (+62%) | 9.2 ns / 37 Ir (baseline) | 3.6 ns / 19 Ir (-60%) |
+| 100,000 | 0% | 10.9 ns / 128 Ir (+63%) | 6.7 ns / 36 Ir (baseline) | 0.6 ns / 16 Ir (-91%) |
+
+### Integers With Gaps
+
+Every other `i32`, starting at 0. Missing keys are in the gaps.
+
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzScalarMap` |
+|---:|---:|---:|---:|---:|
+| 10 | 100% | 5.0 ns / 126 Ir (+183%) | 1.8 ns / 36 Ir (baseline) | 1.2 ns / 27 Ir (-29%) |
+| 10 | 50% | 10.5 ns / 123 Ir (+75%) | 6.0 ns / 33 Ir (baseline) | 4.2 ns / 24 Ir (-31%) |
+| 10 | 0% | 4.8 ns / 120 Ir (+316%) | 1.2 ns / 29 Ir (baseline) | 0.8 ns / 21 Ir (-34%) |
+| 100 | 100% | 5.5 ns / 126 Ir (+147%) | 2.2 ns / 37 Ir (baseline) | 1.3 ns / 27 Ir (-43%) |
+| 100 | 50% | 13.2 ns / 127 Ir (+54%) | 8.6 ns / 36 Ir (baseline) | 4.2 ns / 24 Ir (-51%) |
+| 100 | 0% | 10.4 ns / 123 Ir (+91%) | 5.4 ns / 35 Ir (baseline) | 0.8 ns / 21 Ir (-85%) |
+| 1,000 | 100% | 4.7 ns / 126 Ir (+160%) | 1.8 ns / 36 Ir (baseline) | 1.3 ns / 27 Ir (-30%) |
+| 1,000 | 50% | 10.7 ns / 124 Ir (+76%) | 6.1 ns / 33 Ir (baseline) | 4.3 ns / 24 Ir (-30%) |
+| 1,000 | 0% | 4.9 ns / 121 Ir (+166%) | 1.9 ns / 30 Ir (baseline) | 0.8 ns / 21 Ir (-58%) |
+| 1,750 | 100% | 6.2 ns / 129 Ir (+169%) | 2.3 ns / 37 Ir (baseline) | 1.3 ns / 27 Ir (-45%) |
+| 1,750 | 50% | 15.7 ns / 133 Ir (+49%) | 10.5 ns / 38 Ir (baseline) | 4.2 ns / 24 Ir (-60%) |
+| 1,750 | 0% | 15.6 ns / 138 Ir (+75%) | 8.9 ns / 39 Ir (baseline) | 0.8 ns / 21 Ir (-91%) |
+| 10,000 | 100% | 4.9 ns / 126 Ir (+147%) | 2.0 ns / 36 Ir (baseline) | 1.3 ns / 27 Ir (-33%) |
+| 10,000 | 50% | 11.1 ns / 124 Ir (+57%) | 7.1 ns / 34 Ir (baseline) | 4.3 ns / 24 Ir (-39%) |
+| 10,000 | 0% | 5.6 ns / 122 Ir (+77%) | 3.2 ns / 32 Ir (baseline) | 0.8 ns / 21 Ir (-74%) |
+| 100,000 | 100% | 8.2 ns / 127 Ir (+128%) | 3.6 ns / 37 Ir (baseline) | 3.0 ns / 27 Ir (-16%) |
+| 100,000 | 50% | 16.1 ns / 128 Ir (+63%) | 9.9 ns / 37 Ir (baseline) | 5.5 ns / 24 Ir (-44%) |
+| 100,000 | 0% | 11.2 ns / 128 Ir (+58%) | 7.1 ns / 37 Ir (baseline) | 0.9 ns / 21 Ir (-87%) |
+
+### Random Integers
+
+Random `i32` keys.
+
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzScalarMap` |
+|---:|---:|---:|---:|---:|
+| 10 | 100% | 4.8 ns / 126 Ir (+169%) | 1.8 ns / 36 Ir (baseline) | 1.6 ns / 29 Ir (-12%) |
+| 10 | 50% | 10.3 ns / 123 Ir (+66%) | 6.2 ns / 33 Ir (baseline) | 6.3 ns / 28 Ir (+1%) |
+| 10 | 0% | 5.5 ns / 120 Ir (+395%) | 1.1 ns / 29 Ir (baseline) | 1.3 ns / 27 Ir (+16%) |
+| 100 | 100% | 4.9 ns / 128 Ir (+51%) | 3.2 ns / 38 Ir (baseline) | 1.5 ns / 29 Ir (-54%) |
+| 100 | 50% | 12.1 ns / 126 Ir (+7%) | 11.3 ns / 40 Ir (baseline) | 6.0 ns / 28 Ir (-47%) |
+| 100 | 0% | 9.7 ns / 128 Ir (-1%) | 9.8 ns / 43 Ir (baseline) | 1.2 ns / 27 Ir (-88%) |
+| 1,000 | 100% | 4.9 ns / 126 Ir (+157%) | 1.9 ns / 36 Ir (baseline) | 1.5 ns / 29 Ir (-21%) |
+| 1,000 | 50% | 10.8 ns / 123 Ir (-11%) | 12.1 ns / 33 Ir (baseline) | 6.7 ns / 28 Ir (-44%) |
+| 1,000 | 0% | 4.8 ns / 121 Ir (+183%) | 1.7 ns / 30 Ir (baseline) | 1.2 ns / 27 Ir (-28%) |
+| 1,750 | 100% | 6.6 ns / 128 Ir (+139%) | 2.8 ns / 38 Ir (baseline) | 1.5 ns / 29 Ir (-46%) |
+| 1,750 | 50% | 17.4 ns / 134 Ir (+27%) | 13.6 ns / 41 Ir (baseline) | 7.7 ns / 28 Ir (-43%) |
+| 1,750 | 0% | 16.0 ns / 137 Ir (+38%) | 11.6 ns / 44 Ir (baseline) | 1.2 ns / 27 Ir (-89%) |
+| 10,000 | 100% | 5.1 ns / 126 Ir (+157%) | 2.0 ns / 36 Ir (baseline) | 1.5 ns / 29 Ir (-23%) |
+| 10,000 | 50% | 11.0 ns / 124 Ir (+58%) | 7.0 ns / 34 Ir (baseline) | 6.5 ns / 28 Ir (-7%) |
+| 10,000 | 0% | 5.8 ns / 122 Ir (+94%) | 3.0 ns / 31 Ir (baseline) | 1.3 ns / 27 Ir (-58%) |
+| 100,000 | 100% | 8.7 ns / 127 Ir (+122%) | 3.9 ns / 37 Ir (baseline) | 2.4 ns / 29 Ir (-39%) |
+| 100,000 | 50% | 16.0 ns / 128 Ir (+39%) | 11.5 ns / 37 Ir (baseline) | 7.4 ns / 28 Ir (-36%) |
+| 100,000 | 0% | 12.5 ns / 128 Ir (+60%) | 7.8 ns / 37 Ir (baseline) | 2.1 ns / 27 Ir (-73%) |
+
+### Words
+
+Strings of 5 to 14 random letters.
+
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzStringMap` |
+|---:|---:|---:|---:|---:|
+| 10 | 100% | 17.0 ns / 229 Ir (+150%) | 6.8 ns / 113 Ir (baseline) | 3.0 ns / 58 Ir (-56%) |
+| 10 | 50% | 21.1 ns / 212 Ir (+100%) | 10.5 ns / 95 Ir (baseline) | 9.2 ns / 57 Ir (-13%) |
+| 10 | 0% | 13.5 ns / 196 Ir (+206%) | 4.4 ns / 76 Ir (baseline) | 2.8 ns / 55 Ir (-36%) |
+| 100 | 100% | 18.0 ns / 235 Ir (+150%) | 7.2 ns / 114 Ir (baseline) | 3.0 ns / 58 Ir (-58%) |
+| 100 | 50% | 25.1 ns / 217 Ir (+64%) | 15.3 ns / 101 Ir (baseline) | 8.5 ns / 57 Ir (-44%) |
+| 100 | 0% | 21.4 ns / 201 Ir (+55%) | 13.8 ns / 88 Ir (baseline) | 2.7 ns / 55 Ir (-80%) |
+| 1,000 | 100% | 17.6 ns / 232 Ir (+153%) | 7.0 ns / 113 Ir (baseline) | 3.0 ns / 58 Ir (-57%) |
+| 1,000 | 50% | 24.0 ns / 214 Ir (+112%) | 11.3 ns / 95 Ir (baseline) | 8.6 ns / 57 Ir (-23%) |
+| 1,000 | 0% | 15.5 ns / 195 Ir (+258%) | 4.3 ns / 76 Ir (baseline) | 2.9 ns / 55 Ir (-34%) |
+| 1,750 | 100% | 18.3 ns / 234 Ir (+111%) | 8.7 ns / 115 Ir (baseline) | 3.1 ns / 58 Ir (-64%) |
+| 1,750 | 50% | 29.2 ns / 223 Ir (+72%) | 17.0 ns / 104 Ir (baseline) | 8.8 ns / 57 Ir (-48%) |
+| 1,750 | 0% | 28.3 ns / 212 Ir (+77%) | 16.0 ns / 94 Ir (baseline) | 2.9 ns / 55 Ir (-82%) |
+| 10,000 | 100% | 19.0 ns / 232 Ir (+133%) | 8.1 ns / 113 Ir (baseline) | 3.6 ns / 58 Ir (-55%) |
+| 10,000 | 50% | 27.6 ns / 214 Ir (+119%) | 12.6 ns / 96 Ir (baseline) | 8.8 ns / 57 Ir (-30%) |
+| 10,000 | 0% | 17.9 ns / 197 Ir (+219%) | 5.6 ns / 78 Ir (baseline) | 3.7 ns / 55 Ir (-35%) |
+| 100,000 | 100% | 67.2 ns / 233 Ir (+79%) | 37.6 ns / 114 Ir (baseline) | 17.3 ns / 58 Ir (-54%) |
+| 100,000 | 50% | 76.7 ns / 217 Ir (+108%) | 36.9 ns / 99 Ir (baseline) | 19.6 ns / 57 Ir (-47%) |
+| 100,000 | 0% | 56.4 ns / 202 Ir (+182%) | 20.0 ns / 83 Ir (baseline) | 21.6 ns / 55 Ir (+8%) |
+
+### Identifiers
+
+Strings such as `customer-01234567`, with random digits.
+
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzStringMap` |
+|---:|---:|---:|---:|---:|
+| 10 | 100% | 14.2 ns / 253 Ir (+113%) | 6.7 ns / 130 Ir (baseline) | 4.0 ns / 78 Ir (-40%) |
+| 10 | 50% | 18.7 ns / 235 Ir (+71%) | 10.9 ns / 112 Ir (baseline) | 9.0 ns / 72 Ir (-18%) |
+| 10 | 0% | 10.5 ns / 213 Ir (+121%) | 4.7 ns / 94 Ir (baseline) | 2.8 ns / 65 Ir (-41%) |
+| 100 | 100% | 15.8 ns / 254 Ir (+109%) | 7.6 ns / 131 Ir (baseline) | 3.9 ns / 78 Ir (-49%) |
+| 100 | 50% | 21.6 ns / 237 Ir (+53%) | 14.1 ns / 116 Ir (baseline) | 9.4 ns / 72 Ir (-34%) |
+| 100 | 0% | 16.0 ns / 223 Ir (+68%) | 9.5 ns / 100 Ir (baseline) | 3.0 ns / 65 Ir (-68%) |
+| 1,000 | 100% | 15.0 ns / 253 Ir (+99%) | 7.5 ns / 130 Ir (baseline) | 4.1 ns / 78 Ir (-46%) |
+| 1,000 | 50% | 19.5 ns / 234 Ir (+77%) | 11.0 ns / 111 Ir (baseline) | 9.5 ns / 72 Ir (-14%) |
+| 1,000 | 0% | 11.1 ns / 215 Ir (+176%) | 4.0 ns / 92 Ir (baseline) | 3.0 ns / 65 Ir (-26%) |
+| 1,750 | 100% | 16.9 ns / 255 Ir (+87%) | 9.0 ns / 132 Ir (baseline) | 4.2 ns / 78 Ir (-54%) |
+| 1,750 | 50% | 25.3 ns / 243 Ir (+48%) | 17.1 ns / 122 Ir (baseline) | 8.7 ns / 72 Ir (-49%) |
+| 1,750 | 0% | 23.9 ns / 234 Ir (+65%) | 14.5 ns / 111 Ir (baseline) | 3.0 ns / 65 Ir (-79%) |
+| 10,000 | 100% | 19.3 ns / 253 Ir (+88%) | 10.3 ns / 131 Ir (baseline) | 5.1 ns / 78 Ir (-51%) |
+| 10,000 | 50% | 24.0 ns / 235 Ir (+68%) | 14.2 ns / 112 Ir (baseline) | 10.0 ns / 72 Ir (-30%) |
+| 10,000 | 0% | 14.0 ns / 216 Ir (+167%) | 5.3 ns / 94 Ir (baseline) | 3.4 ns / 65 Ir (-35%) |
+| 100,000 | 100% | 70.1 ns / 254 Ir (+68%) | 41.7 ns / 131 Ir (baseline) | 39.2 ns / 114 Ir (-6%) |
+| 100,000 | 50% | 59.8 ns / 238 Ir (+70%) | 35.2 ns / 116 Ir (baseline) | 35.2 ns / 91 Ir (0%) |
+| 100,000 | 0% | 36.9 ns / 223 Ir (+77%) | 20.8 ns / 100 Ir (baseline) | 16.8 ns / 68 Ir (-19%) |
+
+### Structs
+
+Keys of type `Record { name: String, age: i32 }`, with random names.
+
+| Entries | Found | `HashMap` | `HashMap + foldhash` | `FzHashMap` |
+|---:|---:|---:|---:|---:|
+| 10 | 100% | 14.2 ns / 281 Ir (+129%) | 6.2 ns / 117 Ir (baseline) | 5.9 ns / 104 Ir (-5%) |
+| 10 | 50% | 16.8 ns / 265 Ir (+56%) | 10.8 ns / 97 Ir (baseline) | 9.5 ns / 83 Ir (-12%) |
+| 10 | 0% | 11.1 ns / 243 Ir (+80%) | 6.2 ns / 78 Ir (baseline) | 4.8 ns / 63 Ir (-22%) |
+| 100 | 100% | 17.6 ns / 289 Ir (+158%) | 6.8 ns / 118 Ir (baseline) | 6.2 ns / 104 Ir (-9%) |
+| 100 | 50% | 21.9 ns / 267 Ir (+69%) | 13.0 ns / 100 Ir (baseline) | 11.0 ns / 83 Ir (-15%) |
+| 100 | 0% | 18.5 ns / 253 Ir (+117%) | 8.5 ns / 82 Ir (baseline) | 3.6 ns / 63 Ir (-58%) |
+| 1,000 | 100% | 16.0 ns / 289 Ir (+127%) | 7.0 ns / 117 Ir (baseline) | 6.6 ns / 104 Ir (-5%) |
+| 1,000 | 50% | 21.0 ns / 265 Ir (+92%) | 10.9 ns / 97 Ir (baseline) | 11.0 ns / 83 Ir (0%) |
+| 1,000 | 0% | 13.3 ns / 242 Ir (+198%) | 4.5 ns / 78 Ir (baseline) | 3.7 ns / 63 Ir (-16%) |
+| 1,750 | 100% | 18.6 ns / 291 Ir (+120%) | 8.4 ns / 119 Ir (baseline) | 6.5 ns / 104 Ir (-23%) |
+| 1,750 | 50% | 25.9 ns / 278 Ir (+60%) | 16.2 ns / 108 Ir (baseline) | 11.3 ns / 83 Ir (-30%) |
+| 1,750 | 0% | 24.4 ns / 258 Ir (+69%) | 14.4 ns / 97 Ir (baseline) | 3.5 ns / 63 Ir (-76%) |
+| 10,000 | 100% | 19.9 ns / 289 Ir (+120%) | 9.0 ns / 117 Ir (baseline) | 7.5 ns / 104 Ir (-17%) |
+| 10,000 | 50% | 24.0 ns / 266 Ir (+89%) | 12.7 ns / 98 Ir (baseline) | 11.7 ns / 83 Ir (-8%) |
+| 10,000 | 0% | 14.9 ns / 244 Ir (+187%) | 5.2 ns / 79 Ir (baseline) | 4.2 ns / 63 Ir (-20%) |
+| 100,000 | 100% | 69.5 ns / 290 Ir (+113%) | 32.7 ns / 118 Ir (baseline) | 37.0 ns / 104 Ir (+13%) |
+| 100,000 | 50% | 64.3 ns / 270 Ir (+101%) | 32.0 ns / 101 Ir (baseline) | 31.1 ns / 83 Ir (-3%) |
+| 100,000 | 0% | 38.5 ns / 250 Ir (+116%) | 17.9 ns / 84 Ir (baseline) | 10.3 ns / 63 Ir (-42%) |
+
+### Ordered Structs
+
+The same keys in ordered maps.
+
+| Entries | Found | `BTreeMap` | `FzOrderedMap` |
+|---:|---:|---:|---:|
+| 10 | 100% | 19.5 ns / 278 Ir (baseline) | 13.1 ns / 106 Ir (-33%) |
+| 10 | 50% | 21.5 ns / 286 Ir (baseline) | 9.3 ns / 105 Ir (-57%) |
+| 10 | 0% | 22.5 ns / 296 Ir (baseline) | 5.4 ns / 105 Ir (-76%) |
+| 100 | 100% | 36.8 ns / 490 Ir (baseline) | 31.7 ns / 327 Ir (-14%) |
+| 100 | 50% | 42.4 ns / 532 Ir (baseline) | 30.3 ns / 336 Ir (-29%) |
+| 100 | 0% | 40.2 ns / 574 Ir (baseline) | 26.6 ns / 346 Ir (-34%) |
+| 1,000 | 100% | 62.9 ns / 759 Ir (baseline) | 45.1 ns / 487 Ir (-28%) |
+| 1,000 | 50% | 61.5 ns / 781 Ir (baseline) | 45.8 ns / 527 Ir (-26%) |
+| 1,000 | 0% | 60.1 ns / 803 Ir (baseline) | 43.9 ns / 568 Ir (-27%) |
+| 1,750 | 100% | 66.7 ns / 795 Ir (baseline) | 51.6 ns / 556 Ir (-23%) |
+| 1,750 | 50% | 68.6 ns / 814 Ir (baseline) | 50.1 ns / 595 Ir (-27%) |
+| 1,750 | 0% | 67.2 ns / 833 Ir (baseline) | 50.5 ns / 634 Ir (-25%) |
+| 10,000 | 100% | 96.3 ns / 1026 Ir (baseline) | 76.1 ns / 711 Ir (-21%) |
+| 10,000 | 50% | 98.3 ns / 1048 Ir (baseline) | 72.1 ns / 752 Ir (-27%) |
+| 10,000 | 0% | 101.0 ns / 1072 Ir (baseline) | 71.8 ns / 793 Ir (-29%) |
+| 100,000 | 100% | 311.3 ns / 1303 Ir (baseline) | 182.2 ns / 932 Ir (-41%) |
+| 100,000 | 50% | 265.5 ns / 1324 Ir (baseline) | 170.0 ns / 972 Ir (-36%) |
+| 100,000 | 0% | 293.4 ns / 1345 Ir (baseline) | 152.0 ns / 1014 Ir (-48%) |
+
+## Dependent Lookups
+
+In the tables above, the CPU can work on several lookups at once. Here, each key depends on the value found by the previous lookup, so that they have to happen one after the other. All keys are present.
+
+### Dependent: Random Integers
+
+| Entries | Found | `HashMap + foldhash` | `FzScalarMap` |
+|---:|---:|---:|---:|
+| 10 | 100% | 10.0 ns / 41 Ir (baseline) | 8.1 ns / 32 Ir (-18%) |
+| 100 | 100% | 11.3 ns / 43 Ir (baseline) | 8.4 ns / 32 Ir (-26%) |
+| 1,000 | 100% | 10.0 ns / 41 Ir (baseline) | 8.0 ns / 32 Ir (-20%) |
+| 1,750 | 100% | 10.4 ns / 43 Ir (baseline) | 8.2 ns / 32 Ir (-21%) |
+| 10,000 | 100% | 12.8 ns / 41 Ir (baseline) | 10.4 ns / 32 Ir (-19%) |
+| 100,000 | 100% | 26.6 ns / 42 Ir (baseline) | 21.1 ns / 32 Ir (-21%) |
+
+### Dependent: Words
+
+| Entries | Found | `HashMap + foldhash` | `FzStringMap` |
+|---:|---:|---:|---:|
+| 10 | 100% | 15.2 ns / 116 Ir (baseline) | 11.2 ns / 61 Ir (-26%) |
+| 100 | 100% | 15.2 ns / 117 Ir (baseline) | 11.4 ns / 61 Ir (-25%) |
+| 1,000 | 100% | 18.3 ns / 116 Ir (baseline) | 13.5 ns / 61 Ir (-26%) |
+| 1,750 | 100% | 20.4 ns / 118 Ir (baseline) | 16.0 ns / 61 Ir (-22%) |
+| 10,000 | 100% | 26.3 ns / 116 Ir (baseline) | 23.5 ns / 61 Ir (-11%) |
+| 100,000 | 100% | 140.3 ns / 117 Ir (baseline) | 147.3 ns / 61 Ir (+5%) |
+
+### Dependent: Structs
+
+| Entries | Found | `HashMap + foldhash` | `FzHashMap` |
+|---:|---:|---:|---:|
+| 10 | 100% | 15.2 ns / 119 Ir (baseline) | 13.5 ns / 106 Ir (-11%) |
+| 100 | 100% | 15.3 ns / 120 Ir (baseline) | 13.1 ns / 106 Ir (-15%) |
+| 1,000 | 100% | 19.2 ns / 119 Ir (baseline) | 17.0 ns / 106 Ir (-12%) |
+| 1,750 | 100% | 22.6 ns / 121 Ir (baseline) | 19.7 ns / 106 Ir (-12%) |
+| 10,000 | 100% | 34.4 ns / 119 Ir (baseline) | 25.1 ns / 106 Ir (-27%) |
+| 100,000 | 100% | 166.4 ns / 120 Ir (baseline) | 145.2 ns / 106 Ir (-13%) |

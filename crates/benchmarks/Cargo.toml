@@ -6,10 +6,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[build-dependencies]
-rand = { workspace = true }
-rand_chacha = { workspace = true }
-
 [dev-dependencies]
 criterion = { workspace = true }
 foldhash = { workspace = true }
@@ -19,22 +15,6 @@ syn = { workspace = true }
 
 [lints]
 workspace = true
-
-[[bench]]
-name = "ordered_keys"
-harness = false
-
-[[bench]]
-name = "scalar_keys"
-harness = false
-
-[[bench]]
-name = "hashed_keys"
-harness = false
-
-[[bench]]
-name = "string_keys"
-harness = false
 
 [[bench]]
 name = "map_lookups"
@@ -50,4 +30,12 @@ harness = false
 
 [[bench]]
 name = "emitter"
+harness = false
+
+[[bench]]
+name = "runtime_lookups"
+harness = false
+
+[[bench]]
+name = "macro_lookups"
 harness = false

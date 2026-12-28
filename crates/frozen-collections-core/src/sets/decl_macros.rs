@@ -59,6 +59,22 @@ macro_rules! common_primary_funcs {
             self.len() == 0
         }
     };
+
+    (@len non_const_len) => {
+        #[doc = include_str!("../doc_snippets/len.md")]
+        #[inline]
+        #[must_use]
+        pub fn len(&self) -> usize {
+            self.map.len()
+        }
+
+        #[doc = include_str!("../doc_snippets/is_empty.md")]
+        #[inline]
+        #[must_use]
+        pub fn is_empty(&self) -> bool {
+            self.len() == 0
+        }
+    };
 }
 
 macro_rules! debug_trait_funcs {

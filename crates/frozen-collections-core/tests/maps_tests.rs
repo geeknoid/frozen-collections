@@ -276,6 +276,30 @@ mod inline_sparse_scalar_lookup_map {
     }
 
     #[test]
+    #[should_panic(expected = "lookup table must not contain more keys than there are entries")]
+    fn new_raw_panics_on_repeated_lookup_values() {
+        let _map: InlineSparseScalarLookupMap<i32, i32, 2, 3, SmallCollection> =
+            InlineSparseScalarLookupMap::new_raw([(1, 10), (2, 20)], [1, 2, 2], 1, 3);
+    }
+
+    #[test]
+    fn finds_keys_with_and_without_gaps() {
+        let gaps: InlineSparseScalarLookupMap<usize, i32, 2, 3, SmallCollection> =
+            InlineSparseScalarLookupMap::new_raw([(1, 10), (3, 30)], [1, 0, 2], 1, 3);
+        let full: InlineSparseScalarLookupMap<usize, i32, 2, 2, SmallCollection> =
+            InlineSparseScalarLookupMap::new_raw([(1, 10), (2, 20)], [1, 2], 1, 2);
+
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5, usize::MAX].map(|key| gaps.get(&key).copied()),
+            [None, Some(10), None, Some(30), None, None, None]
+        );
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5, usize::MAX].map(|key| full.get(&key).copied()),
+            [None, Some(10), Some(20), None, None, None, None]
+        );
+    }
+
+    #[test]
     #[should_panic(expected = "LTSZ must be greater than zero")]
     fn new_raw_panics_on_zero_ltsz() {
         let _map: InlineSparseScalarLookupMap<i32, i32, 0, 0, SmallCollection> = InlineSparseScalarLookupMap::new_raw([], [], 0, 0);

@@ -7,10 +7,11 @@ edition = "2024"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ---
-//! Measure Callgrind instruction counts via `metabench` and rebuild `BENCHMARKS.md`.
+//! Measure lookup times and instruction counts via `metabench` and rebuild `BENCHMARKS.md`.
 //!
 //! Every number in the report comes directly from a `metabench` JSON report
-//! produced by running the four benchmark targets under Gungraun (Callgrind).
+//! produced by running the benchmark targets under Criterion, which measures time,
+//! and under Gungraun (Callgrind), which counts instructions.
 //! Missing measurements are hard errors so a renamed or removed benchmark
 //! cannot silently leave a stale row.
 //!
@@ -19,6 +20,9 @@ serde_json = "1"
 //! - `valgrind` on `PATH`
 //! - `gungraun-runner` on `PATH` matching the `gungraun` version in `Cargo.lock`
 //!   (currently `0.20.0`, e.g. `cargo install --locked gungraun-runner --version 0.20.0`)
+//!
+//! Times are only meaningful when the computer is otherwise idle. If `taskset` is
+//! available, they are measured on one of the fastest cores.
 //!
 //! The script itself runs on nightly via `-Zscript`, while the benchmarks build
 //! and run with the repository's pinned toolchain (`rust-toolchain.toml`).
@@ -45,91 +49,224 @@ use serde::Deserialize;
 /// Where [`run_bench`] writes each target's `metabench` JSON/Markdown reports.
 const REPORTS: &str = "target/perf-report/reports";
 
-/// Benchmark targets to measure under Callgrind.
-const BENCHES: &[&str] = &["scalar_keys", "string_keys", "hashed_keys", "ordered_keys"];
+/// Benchmark targets to measure.
+const BENCHES: &[&str] = &["runtime_lookups", "macro_lookups"];
 
-/// Collection sizes measured in every suite (probe count is `2 * size` at 50% hit rate).
-const SIZES: &[usize] = &[3, 16, 256, 1000];
+/// Lookups in every benchmark. This is `PROBES` in `crates/benchmarks/benches/common/workload.rs`.
+const LOOKUPS: f64 = 262_144.0;
 
+/// Collection sizes measured for keys known at runtime.
+const SIZES: &[usize] = &[10, 100, 1_000, 1_750, 10_000, 100_000];
+
+/// Percentages of lookups which find their key.
+const HITS: &[usize] = &[100, 50, 0];
+
+/// A table with a row for every size and percentage of lookups which find their key.
 struct Suite {
     group: &'static str,
+    title: &'static str,
     description: &'static str,
+    sizes: &'static [usize],
+    hits: &'static [usize],
     baseline: &'static str,
     variants: &'static [&'static str],
 }
 
-const SUITES: &[Suite] = &[
+const FOLDHASH: &str = "HashMap + foldhash";
+
+const SCALAR: &[&str] = &["HashMap", FOLDHASH, "FzScalarMap"];
+const STRING: &[&str] = &["HashMap", FOLDHASH, "FzStringMap"];
+const HASH: &[&str] = &["HashMap", FOLDHASH, "FzHashMap"];
+const ORDERED: &[&str] = &["BTreeMap", "FzOrderedMap"];
+
+const STRING_MACRO: &[&str] = &["HashMap", FOLDHASH, "FzStringMap", "fz_string_map!"];
+
+const fn runtime(
+    group: &'static str,
+    title: &'static str,
+    description: &'static str,
+    variants: &'static [&'static str],
+) -> Suite {
     Suite {
-        group: "dense_scalar",
-        description: "Scalar sets whose keys form a contiguous integer range.",
-        baseline: "HashSet(classic)",
-        variants: &[
-            "HashSet(classic)",
-            "HashSet(foldhash)",
-            "FzScalarSet",
-            "fz_scalar_set",
+        group,
+        title,
+        description,
+        sizes: SIZES,
+        hits: HITS,
+        baseline: FOLDHASH,
+        variants,
+    }
+}
+
+const fn literal(
+    group: &'static str,
+    title: &'static str,
+    description: &'static str,
+    sizes: &'static [usize],
+    variants: &'static [&'static str],
+) -> Suite {
+    Suite {
+        group,
+        title,
+        description,
+        sizes,
+        hits: HITS,
+        baseline: FOLDHASH,
+        variants,
+    }
+}
+
+const fn dependent(
+    group: &'static str,
+    title: &'static str,
+    variants: &'static [&'static str],
+) -> Suite {
+    Suite {
+        group,
+        title,
+        description: "",
+        sizes: SIZES,
+        hits: &[100],
+        baseline: FOLDHASH,
+        variants,
+    }
+}
+
+struct Section {
+    title: &'static str,
+    description: &'static str,
+    suites: &'static [Suite],
+}
+
+const SECTIONS: &[Section] = &[
+    Section {
+        title: "Keys Known at Compile Time",
+        description: "These maps are created by macros, from keys that are literals unless noted otherwise. The runtime types are shown for comparison.",
+        suites: &[
+            literal(
+                "http_methods",
+                "HTTP Methods",
+                "The 9 standard HTTP methods. Missing keys are WebDAV methods.",
+                &[9],
+                STRING_MACRO,
+            ),
+            literal(
+                "rust_keywords",
+                "Rust Keywords",
+                "Rust's keywords. Missing keys are common identifiers.",
+                &[52],
+                STRING_MACRO,
+            ),
+            literal(
+                "http_headers",
+                "HTTP Headers",
+                "Common HTTP headers. Missing keys are less common headers.",
+                &[61],
+                STRING_MACRO,
+            ),
+            literal(
+                "country_codes",
+                "Country Codes",
+                "The two-letter ISO 3166-1 country codes. Missing keys are all other pairs of letters.",
+                &[249],
+                STRING_MACRO,
+            ),
+            literal(
+                "http_status_codes",
+                "HTTP Status Codes",
+                "Standard HTTP status codes, as `i32`. Missing keys are the unused codes from 100 to 599.",
+                &[61],
+                &["HashMap", FOLDHASH, "FzScalarMap", "fz_scalar_map!"],
+            ),
+            literal(
+                "three_records",
+                "Three Structs",
+                "Keys of type `Record { name: String, age: i32 }`, which aren't literals. With more than 3 such keys, `fz_hash_map!` creates an `FzHashMap`.",
+                &[3],
+                &["HashMap", FOLDHASH, "FzHashMap", "fz_hash_map!"],
+            ),
+            Suite {
+                group: "three_ordered_records",
+                title: "Three Ordered Structs",
+                description: "The same keys in ordered maps. With more than 3 such keys, `fz_ordered_map!` creates an `FzOrderedMap`.",
+                sizes: &[3],
+                hits: HITS,
+                baseline: "BTreeMap",
+                variants: &["BTreeMap", "FzOrderedMap", "fz_ordered_map!"],
+            },
         ],
     },
-    Suite {
-        group: "sparse_scalar",
-        description: "Scalar sets whose keys form a non-contiguous integer range.",
-        baseline: "HashSet(classic)",
-        variants: &[
-            "HashSet(classic)",
-            "HashSet(foldhash)",
-            "FzScalarSet",
-            "fz_scalar_set",
+    Section {
+        title: "Keys Known at Runtime",
+        description: "The standard hash map's table is about half full with 1,000 entries, which suits it well, and nearly full with 1,750.",
+        suites: &[
+            runtime(
+                "consecutive_integers",
+                "Consecutive Integers",
+                "`i32` keys starting at 0. Missing keys are right below and above them.",
+                SCALAR,
+            ),
+            runtime(
+                "even_integers",
+                "Integers With Gaps",
+                "Every other `i32`, starting at 0. Missing keys are in the gaps.",
+                SCALAR,
+            ),
+            runtime(
+                "random_integers",
+                "Random Integers",
+                "Random `i32` keys.",
+                SCALAR,
+            ),
+            runtime(
+                "words",
+                "Words",
+                "Strings of 5 to 14 random letters.",
+                STRING,
+            ),
+            runtime(
+                "identifiers",
+                "Identifiers",
+                "Strings such as `customer-01234567`, with random digits.",
+                STRING,
+            ),
+            runtime(
+                "records",
+                "Structs",
+                "Keys of type `Record { name: String, age: i32 }`, with random names.",
+                HASH,
+            ),
+            Suite {
+                group: "ordered_records",
+                title: "Ordered Structs",
+                description: "The same keys in ordered maps.",
+                sizes: SIZES,
+                hits: HITS,
+                baseline: "BTreeMap",
+                variants: ORDERED,
+            },
         ],
     },
-    Suite {
-        group: "random_scalar",
-        description: "Scalar sets whose keys are randomly distributed across `i32`.",
-        baseline: "HashSet(classic)",
-        variants: &[
-            "HashSet(classic)",
-            "HashSet(foldhash)",
-            "FzScalarSet",
-            "fz_scalar_set",
+    Section {
+        title: "Dependent Lookups",
+        description: "In the tables above, the CPU can work on several lookups at once. Here, each key depends on the value found by the previous lookup, so that they have to happen one after the other. All keys are present.",
+        suites: &[
+            dependent(
+                "dependent_integers",
+                "Dependent: Random Integers",
+                &[FOLDHASH, "FzScalarMap"],
+            ),
+            dependent(
+                "dependent_words",
+                "Dependent: Words",
+                &[FOLDHASH, "FzStringMap"],
+            ),
+            dependent(
+                "dependent_records",
+                "Dependent: Structs",
+                &[FOLDHASH, "FzHashMap"],
+            ),
         ],
-    },
-    Suite {
-        group: "random_string",
-        description: "String sets whose keys are random lowercase ASCII strings.",
-        baseline: "HashSet(classic)",
-        variants: &[
-            "HashSet(classic)",
-            "HashSet(foldhash)",
-            "FzStringSet",
-            "fz_string_set",
-        ],
-    },
-    Suite {
-        group: "prefixed_string",
-        description: "String sets whose keys share a common `Color-` prefix.",
-        baseline: "HashSet(classic)",
-        variants: &[
-            "HashSet(classic)",
-            "HashSet(foldhash)",
-            "FzStringSet",
-            "fz_string_set",
-        ],
-    },
-    Suite {
-        group: "hashed",
-        description: "Sets of composite `Record { name: String, age: i32 }` keys.",
-        baseline: "HashSet(classic)",
-        variants: &[
-            "HashSet(classic)",
-            "HashSet(foldhash)",
-            "FzHashSet",
-            "fz_hash_set",
-        ],
-    },
-    Suite {
-        group: "ordered",
-        description: "Ordered sets of composite `Record { name: String, age: i32 }` keys.",
-        baseline: "BTreeSet",
-        variants: &["BTreeSet", "FzOrderedSet", "fz_ordered_set"],
     },
 ];
 
@@ -154,8 +291,32 @@ struct Tools {
 
 struct Artifact {
     evidence: Evidence,
-    /// Map of `(group, variant, size)` -> total Callgrind `Ir` for `2 * size` probes.
-    instructions: BTreeMap<(String, String, usize), u64>,
+    results: BTreeMap<Case, Measurement>,
+}
+
+/// Group, variant, size, and percentage of lookups which find their key.
+type Case = (String, String, usize, usize);
+
+/// What a single lookup takes on average.
+#[derive(Clone, Copy, Default)]
+struct Measurement {
+    nanoseconds: Option<f64>,
+    instructions: Option<f64>,
+}
+
+#[derive(Clone, Copy)]
+enum Engine {
+    Time,
+    Instructions,
+}
+
+impl Engine {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Time => "time",
+            Self::Instructions => "instructions",
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -178,6 +339,8 @@ struct EngineResult {
 #[derive(Deserialize)]
 struct Metric {
     value: serde_json::Value,
+    #[serde(default)]
+    unit: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -226,9 +389,9 @@ fn run() -> Result<String, String> {
     fs::write(&destination, &report)
         .map_err(|error| format!("cannot write {}: {error}", destination.display()))?;
     Ok(format!(
-        "wrote {} from {} instruction measurements",
+        "wrote {} from {} benchmarks",
         destination.display(),
-        artifact.instructions.len(),
+        artifact.results.len(),
     ))
 }
 
@@ -274,52 +437,126 @@ fn collect(workspace_root: &Path, allow_dirty: bool) -> Result<Artifact, String>
         ["status", "--porcelain=v1", "--untracked-files=all"],
     )?;
     if !dirty.is_empty() && !allow_dirty {
-        return Err(
-            "refusing to publish a benchmark report from a dirty tree; \
+        return Err("refusing to publish a benchmark report from a dirty tree; \
              commit every change first, or pass --allow-dirty"
-                .to_string(),
-        );
+            .to_string());
     }
     let tools = check_prerequisites(workspace_root)?;
 
-    println!("measuring Callgrind instruction counts across all 4 benchmark targets...");
     clear_previous_results(workspace_root)?;
 
+    println!("building the benchmarks...");
+    run_cargo_bench(workspace_root, None, BENCHES, &["--no-run"])?;
+
+    // instruction counts don't depend on what else is running, unlike times
+    let parallel = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
+    let parallel = format!("--gungraun-arg=--parallel={parallel}");
+    println!("counting instructions...");
     for bench in BENCHES {
-        run_bench(workspace_root, bench)?;
+        run_bench(
+            workspace_root,
+            bench,
+            Engine::Instructions,
+            None,
+            &["--gungraun", &parallel],
+        )?;
     }
 
-    let evidence = collect_evidence(workspace_root, tools)?;
-    let instructions = collect_instructions(workspace_root)?;
+    let core = fastest_core();
+    println!("measuring times...");
+    for bench in BENCHES {
+        run_bench(workspace_root, bench, Engine::Time, core, &["--criterion"])?;
+    }
 
     Ok(Artifact {
-        evidence,
-        instructions,
+        evidence: collect_evidence(workspace_root, tools)?,
+        results: collect_results(workspace_root)?,
     })
 }
 
-fn run_bench(workspace_root: &Path, bench: &str) -> Result<(), String> {
-    let output = workspace_root.join(REPORTS).join(bench);
-    let status = repository_toolchain(Command::new("cargo").current_dir(workspace_root))
-        .env("CARGO_TARGET_DIR", workspace_root.join("target"))
-        .args([
-            "bench",
-            "-p",
-            "benchmarks",
-            "--bench",
-            bench,
-            "--",
-            "--gungraun",
-            "--no-baseline",
-            "--output",
-        ])
-        .arg(&output)
+/// Finds a core to measure times on, because some computers have cores of different speeds.
+///
+/// Returns nothing if the operating system doesn't tell, or if there is no way to choose a core.
+fn fastest_core() -> Option<usize> {
+    Command::new("taskset").arg("--version").output().ok()?;
+    allowed_cores()?
+        .into_iter()
+        .filter_map(|core| {
+            let capacity =
+                fs::read_to_string(format!("/sys/devices/system/cpu/cpu{core}/cpu_capacity"))
+                    .ok()?;
+            Some((capacity.trim().parse::<u64>().ok()?, core))
+        })
+        .max()
+        .map(|(_, core)| core)
+}
+
+/// Returns the cores which this process may use, or nothing if the operating system doesn't tell.
+fn allowed_cores() -> Option<Vec<usize>> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let ranges = status
+        .lines()
+        .find_map(|line| line.strip_prefix("Cpus_allowed_list:"))?;
+
+    // for example 0-3,8,10-11
+    let mut cores = Vec::new();
+    for range in ranges.trim().split(',') {
+        let (first, last) = range.split_once('-').unwrap_or((range, range));
+        cores.extend(first.parse::<usize>().ok()?..=last.parse().ok()?);
+    }
+    Some(cores)
+}
+
+fn report_path(workspace_root: &Path, bench: &str, engine: Engine) -> PathBuf {
+    workspace_root
+        .join(REPORTS)
+        .join(format!("{bench}-{}", engine.name()))
+}
+
+fn run_bench(
+    workspace_root: &Path,
+    bench: &str,
+    engine: Engine,
+    core: Option<usize>,
+    arguments: &[&str],
+) -> Result<(), String> {
+    let output = report_path(workspace_root, bench, engine);
+    let output = output
+        .to_str()
+        .ok_or("the workspace's path isn't valid UTF-8")?;
+    let arguments = [&["--"], arguments, &["--no-baseline", "--output", output]].concat();
+    run_cargo_bench(workspace_root, core, &[bench], &arguments)
+}
+
+fn run_cargo_bench(
+    workspace_root: &Path,
+    core: Option<usize>,
+    benches: &[&str],
+    arguments: &[&str],
+) -> Result<(), String> {
+    let mut command = core.map_or_else(
+        || Command::new("cargo"),
+        |core| {
+            let mut command = Command::new("taskset");
+            command.args(["--cpu-list", &core.to_string(), "cargo"]);
+            command
+        },
+    );
+    command
+        .current_dir(workspace_root)
+        .env("CARGO_TARGET_DIR", workspace_root.join("target"));
+    command.args(["bench", "-p", "benchmarks"]);
+    for bench in benches {
+        command.args(["--bench", bench]);
+    }
+    let status = repository_toolchain(&mut command)
+        .args(arguments)
         .status()
-        .map_err(|error| format!("cannot run cargo bench for `{bench}`: {error}"))?;
+        .map_err(|error| format!("cannot run cargo bench for {benches:?}: {error}"))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("cargo bench `{bench}` failed with {status}"))
+        Err(format!("cargo bench for {benches:?} failed with {status}"))
     }
 }
 
@@ -392,57 +629,65 @@ fn collect_evidence(workspace_root: &Path, tools: Tools) -> Result<Evidence, Str
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, String> {
     let text = fs::read_to_string(path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    serde_json::from_str(&text)
-        .map_err(|error| format!("cannot parse {}: {error}", path.display()))
+    serde_json::from_str(&text).map_err(|error| format!("cannot parse {}: {error}", path.display()))
 }
 
-fn parse_identity(identity: &str) -> Result<(String, String, usize), String> {
+fn parse_identity(identity: &str) -> Option<Case> {
     let mut parts = identity.splitn(3, '/');
-    let (Some(group), Some(variant), Some(case)) = (parts.next(), parts.next(), parts.next())
-    else {
-        return Err(format!("unexpected benchmark identity `{identity}`"));
-    };
-    let size_str = case
-        .strip_prefix('s')
-        .ok_or_else(|| format!("unexpected case name `{case}` in `{identity}`"))?;
-    let size: usize = size_str
-        .parse()
-        .map_err(|error| format!("invalid size `{size_str}` in `{identity}`: {error}"))?;
-    Ok((group.to_string(), variant.to_string(), size))
+    let (group, variant, case) = (parts.next()?, parts.next()?, parts.next()?);
+    let (size, hits) = case.strip_prefix('n')?.split_once("_hit")?;
+    Some((
+        group.to_string(),
+        variant.to_string(),
+        size.parse().ok()?,
+        hits.parse().ok()?,
+    ))
 }
 
-fn collect_instructions(
-    workspace_root: &Path,
-) -> Result<BTreeMap<(String, String, usize), u64>, String> {
-    let mut counts = BTreeMap::new();
+fn collect_results(workspace_root: &Path) -> Result<BTreeMap<Case, Measurement>, String> {
+    let mut results: BTreeMap<Case, Measurement> = BTreeMap::new();
     for bench in BENCHES {
-        let path = workspace_root.join(REPORTS).join(format!("{bench}.json"));
-        let report: Report = read_json(&path)?;
-        for entry in report.entries {
-            let callgrind = entry
-                .results
-                .get("gungraun.callgrind")
-                .ok_or_else(|| {
-                    format!(
-                        "`{}` in {} has no `gungraun.callgrind` measurement",
-                        entry.identity,
-                        path.display()
-                    )
-                })?;
-            let ir = callgrind
-                .metrics
-                .get("Ir")
-                .and_then(|metric| metric.value.as_u64())
-                .ok_or_else(|| {
-                    format!("`{}` in {} has no `Ir` count", entry.identity, path.display())
-                })?;
-            let key = parse_identity(&entry.identity)?;
-            if counts.insert(key, ir).is_some() {
-                return Err(format!("duplicate instruction measurement `{}`", entry.identity));
+        for engine in [Engine::Time, Engine::Instructions] {
+            let path = report_path(workspace_root, bench, engine).with_extension("json");
+            let report: Report = read_json(&path)?;
+            for ReportEntry {
+                identity,
+                results: engines,
+            } in report.entries
+            {
+                let context =
+                    |problem: &str| format!("`{identity}` in {} {problem}", path.display());
+                let (engine_name, metric, unit) = match engine {
+                    Engine::Time => ("criterion", "time", Some("ns")),
+                    Engine::Instructions => ("gungraun.callgrind", "Ir", None),
+                };
+                let metric = engines
+                    .get(engine_name)
+                    .and_then(|x| x.metrics.get(metric))
+                    .ok_or_else(|| context("has no measurement"))?;
+                if unit.is_some() && metric.unit.as_deref() != unit {
+                    return Err(context("has an unexpected unit"));
+                }
+                let value = metric
+                    .value
+                    .as_f64()
+                    .ok_or_else(|| context("isn't a number"))?
+                    / LOOKUPS;
+
+                let case =
+                    parse_identity(&identity).ok_or_else(|| context("has an unexpected name"))?;
+                let result = results.entry(case).or_default();
+                let slot = match engine {
+                    Engine::Time => &mut result.nanoseconds,
+                    Engine::Instructions => &mut result.instructions,
+                };
+                if slot.replace(value).is_some() {
+                    return Err(context("was measured more than once"));
+                }
             }
         }
     }
-    Ok(counts)
+    Ok(results)
 }
 
 fn format_u64(value: u64) -> String {
@@ -457,11 +702,53 @@ fn format_u64(value: u64) -> String {
     out.chars().rev().collect()
 }
 
-fn format_cell(total_ir: u64, baseline_ir: u64, probes: u64) -> String {
-    let per_lookup = total_ir as f64 / probes as f64;
-    let percentage = total_ir as f64 / baseline_ir as f64 * 100.0;
-    format!("{per_lookup:.1} Ir ({percentage:.0}%)")
+fn format_cell((nanoseconds, instructions): (f64, f64), baseline: Option<f64>) -> String {
+    let delta = baseline.map_or_else(
+        || "baseline".to_string(),
+        |baseline| {
+            let delta = ((nanoseconds / baseline - 1.0) * 100.0).round();
+            // avoids negative zero
+            if delta == 0.0 {
+                "0%".to_string()
+            } else {
+                format!("{delta:+.0}%")
+            }
+        },
+    );
+    format!("{nanoseconds:.1} ns / {instructions:.0} Ir ({delta})")
 }
+
+fn anchor(title: &str) -> String {
+    title
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-')
+        .map(|c| if c == ' ' { '-' } else { c })
+        .collect()
+}
+
+const OVERVIEW: &str = "\
+These benchmarks show what a lookup costs in the maps of `frozen-collections`, compared to the standard library's maps. \
+Sets use the same algorithms, but aren't measured here.
+
+Every cell shows **time / instructions (difference)**:
+
+- **Time** is the average number of nanoseconds per lookup. Lower is better.
+- **Instructions** (`Ir`) is the average number of CPU instructions per lookup, as counted by Callgrind. Unlike times, they \
+hardly change between runs, which makes them good at showing whether the code itself got better. They don't include the cost of \
+wrongly predicted branches or of waiting for memory, so a map can execute more instructions and still be faster.
+- **Difference** compares the **time** to that of the baseline. For example, -25% means that a lookup takes a quarter less time, \
+and +100% means that it takes twice as long. The baseline is `HashMap` with the `foldhash` hasher, or `BTreeMap` for ordered maps. \
+Times vary between runs, so differences \
+of less than about 10% are noise, and even larger ones can be with 100,000 entries.
+
+`HashMap` without further qualification uses the standard library's default hasher, which is slower but resists attacks with \
+colliding keys.
+
+**Found** is the percentage of lookups whose key is in the map. The others look for similar keys which aren't. Every benchmark \
+looks up 262,144 keys in random order, which is too many for the CPU to memorize the results, and reads the values it finds. \
+Creating the maps isn't included.
+";
 
 fn render(artifact: &Artifact) -> Result<String, String> {
     let mut out = String::new();
@@ -477,28 +764,15 @@ fn render(artifact: &Artifact) -> Result<String, String> {
     writeln!(out, "## Table of Contents\n").unwrap();
     writeln!(out, "- [Overview](#overview)").unwrap();
     writeln!(out, "- [Environment](#environment)").unwrap();
-    writeln!(out, "- [Benchmark Results](#benchmark-results)").unwrap();
-    for suite in SUITES {
-        writeln!(out, "  - [{}](#{})", suite.group, suite.group).unwrap();
+    for section in SECTIONS {
+        writeln!(out, "- [{}](#{})", section.title, anchor(section.title)).unwrap();
+        for suite in section.suites {
+            writeln!(out, "  - [{}](#{})", suite.title, anchor(suite.title)).unwrap();
+        }
     }
     writeln!(out).unwrap();
 
-    writeln!(out, "## Overview\n").unwrap();
-    writeln!(
-        out,
-        "These benchmarks compare the lookup cost of `frozen-collections` against the canonical Rust standard library collections (`std::collections::HashSet` with its default SipHash hasher, `HashSet` with `foldhash`, and `std::collections::BTreeSet`).\n"
-    )
-    .unwrap();
-    writeln!(
-        out,
-        "Numbers are **Callgrind instruction counts (`Ir`) per lookup** (total instructions divided by the `2 * N` probes in each case; lower is better), alongside the percentage of what the canonical standard collection in the first column needs. For example, 25% means a quarter of the instructions. Instruction counts are deterministic for a given build and isolate algorithmic and dispatch overhead cleanly, though hash-based collections use randomized seeds across runs (so collision layouts can vary slightly) and Callgrind does not model cache misses, branch misprediction, or memory bandwidth.\n"
-    )
-    .unwrap();
-    writeln!(
-        out,
-        "Every case probes `N` present keys and `N` absent keys (50% hit rate). Collection construction and probe setup run outside the measured region.\n"
-    )
-    .unwrap();
+    writeln!(out, "## Overview\n\n{OVERVIEW}").unwrap();
 
     writeln!(out, "## Environment\n").unwrap();
     writeln!(
@@ -509,55 +783,69 @@ fn render(artifact: &Artifact) -> Result<String, String> {
     .unwrap();
     writeln!(
         out,
-        "- **Measurement tools:** `{}`, `{}`\n",
+        "- **Measurement tools:** Criterion, `{}`, `{}`\n",
         ev.tools.valgrind, ev.tools.gungraun_runner
     )
     .unwrap();
-    writeln!(out, "## Benchmark Results\n").unwrap();
 
-    for suite in SUITES {
-        writeln!(out, "### {}\n", suite.group).unwrap();
+    for section in SECTIONS {
+        writeln!(out, "## {}\n\n{}\n", section.title, section.description).unwrap();
+        for suite in section.suites {
+            render_suite(&mut out, suite, &artifact.results)?;
+        }
+    }
+
+    // there is a single newline at the end
+    out.truncate(out.trim_end().len());
+    out.push('\n');
+    Ok(out)
+}
+
+fn render_suite(
+    out: &mut String,
+    suite: &Suite,
+    results: &BTreeMap<Case, Measurement>,
+) -> Result<(), String> {
+    writeln!(out, "### {}\n", suite.title).unwrap();
+    if !suite.description.is_empty() {
         writeln!(out, "{}\n", suite.description).unwrap();
+    }
 
-        // Header
-        write!(out, "| Size | Probes").unwrap();
-        for variant in suite.variants {
-            write!(out, " | `{variant}`").unwrap();
-        }
-        writeln!(out, " |").unwrap();
+    write!(out, "| Entries | Found").unwrap();
+    for variant in suite.variants {
+        write!(out, " | `{variant}`").unwrap();
+    }
+    writeln!(
+        out,
+        " |\n|---:|---:|{}",
+        "---:|".repeat(suite.variants.len())
+    )
+    .unwrap();
 
-        write!(out, "|---:|---:").unwrap();
-        for _ in suite.variants {
-            write!(out, "|---:").unwrap();
-        }
-        writeln!(out, "|").unwrap();
+    for &size in suite.sizes {
+        for &hits in suite.hits {
+            let find = |variant: &str| {
+                let case = (suite.group.to_string(), variant.to_string(), size, hits);
+                results
+                    .get(&case)
+                    .and_then(|x| Some((x.nanoseconds?, x.instructions?)))
+                    .ok_or_else(|| {
+                        format!(
+                            "missing measurement for `{}/{variant}/n{size}_hit{hits}`",
+                            suite.group
+                        )
+                    })
+            };
+            let baseline = find(suite.baseline)?.0;
 
-        for &size in SIZES {
-            let probes = (size as u64) * 2;
-            let baseline_key = (suite.group.to_string(), suite.baseline.to_string(), size);
-            let baseline_ir = *artifact.instructions.get(&baseline_key).ok_or_else(|| {
-                format!(
-                    "missing baseline instruction count for `{}/{}/s{size}`",
-                    suite.group, suite.baseline
-                )
-            })?;
-
-            write!(out, "| `{size}` | {}", format_u64(probes)).unwrap();
+            write!(out, "| {} | {hits}%", format_u64(size as u64)).unwrap();
             for &variant in suite.variants {
-                let key = (suite.group.to_string(), variant.to_string(), size);
-                let total_ir = *artifact.instructions.get(&key).ok_or_else(|| {
-                    format!(
-                        "missing instruction count for `{}/{variant}/s{size}`",
-                        suite.group
-                    )
-                })?;
-                let cell = format_cell(total_ir, baseline_ir, probes);
-                write!(out, " | {cell}").unwrap();
+                let baseline = (variant != suite.baseline).then_some(baseline);
+                write!(out, " | {}", format_cell(find(variant)?, baseline)).unwrap();
             }
             writeln!(out, " |").unwrap();
         }
-        writeln!(out).unwrap();
     }
-
-    Ok(out)
+    writeln!(out).unwrap();
+    Ok(())
 }

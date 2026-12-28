@@ -1,4 +1,23 @@
-use crate::hash_tables::pilots::{reduce, select_slot, tag};
+/// Maps a hash code to a number less than `len`, mostly based on the hash code's upper bits.
+#[inline]
+#[expect(clippy::cast_possible_truncation, reason = "The result is less than len")]
+pub(super) const fn reduce(hash_code: u64, len: usize) -> usize {
+    ((hash_code as u128 * len as u128) >> 64) as usize
+}
+
+#[inline]
+pub(super) fn select_slot(hash_code: u64, pilot: u8, num_slots: usize) -> usize {
+    // What flipping these bits does to the product depends on the hash code, so another pilot rearranges the entries.
+    let mixed = hash_code ^ (u64::from(pilot) << 28);
+    reduce(mixed.wrapping_mul(0xBF58_476D_1CE4_E5B9), num_slots)
+}
+
+/// Uses the lower bits of the hash code, since the upper ones mostly select the bucket.
+#[inline]
+#[expect(clippy::cast_possible_truncation, reason = "Only some of the bits are needed")]
+pub(super) const fn tag(hash_code: u64) -> u8 {
+    hash_code as u8
+}
 
 /// A hash table that stores its entries inline, where every hash code leads to a single entry.
 ///

@@ -11,9 +11,9 @@ pub use crate::hashers::key_length_range::KeyLengthRange;
 pub use crate::hashers::left_range_hasher::LeftRangeHasher;
 pub use crate::hashers::length_hasher::LengthHasher;
 pub use crate::hashers::remixed_hasher::RemixedHasher;
-pub(crate) use crate::hashers::remixed_hasher::remix;
 pub use crate::hashers::right_range_hasher::RightRangeHasher;
 pub use crate::hashers::scalar_hasher::ScalarHasher;
+pub(crate) use crate::hashers::scaled_scalar_hasher::ScaledScalarHasher;
 pub use crate::hashers::spread_scalar_hasher::SpreadScalarHasher;
 pub use crate::hashers::stable_state::{StableHasher, StableState};
 
@@ -30,5 +30,6 @@ mod length_hasher;
 mod remixed_hasher;
 mod right_range_hasher;
 mod scalar_hasher;
+mod scaled_scalar_hasher;
 mod spread_scalar_hasher;
 mod stable_state;

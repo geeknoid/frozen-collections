@@ -92,7 +92,7 @@ impl<T> DeduppedVec<T> {
         self.inner.len()
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
+    pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = &T> {
         self.inner.iter()
     }
 }
@@ -154,7 +154,7 @@ impl<T> SortedAndDeduppedVec<T> {
         self.inner
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
+    pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = &T> {
         self.inner.iter()
     }
 

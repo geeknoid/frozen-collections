@@ -19,7 +19,7 @@ impl<H> RemixedHasher<H> {
 
 /// Transforms a hash code. Every bit of the input contributes to the result.
 #[inline]
-pub(crate) const fn remix(hash: u64, multiplier: u64) -> u64 {
+const fn remix(hash: u64, multiplier: u64) -> u64 {
     hash.wrapping_mul(multiplier) >> 32
 }
 

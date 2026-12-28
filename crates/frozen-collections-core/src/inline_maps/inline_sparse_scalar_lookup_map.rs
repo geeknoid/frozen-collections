@@ -31,7 +31,9 @@ use {
 #[derive(Clone)]
 pub struct InlineSparseScalarLookupMap<K, V, const SZ: usize, const LTSZ: usize, CM = SmallCollection> {
     min: usize,
-    max: usize,
+
+    /// Where to find a 0 in the lookup table, or its size if there is none.
+    gap: usize,
     lookup: [CM; LTSZ],
     entries: [(K, V); SZ],
 }
@@ -45,7 +47,7 @@ where
     /// # Panics
     ///
     /// Panics if `LTSZ` is zero, if `min > max`, if `max - min + 1` does not equal `LTSZ`,
-    /// or if any non-zero lookup value exceeds `SZ`.
+    /// if any non-zero lookup value exceeds `SZ`, or if there are more non-zero lookup values than entries.
     ///
     /// # Expectations
     ///
@@ -57,18 +59,49 @@ where
         assert!(min <= max, "min must not exceed max");
         assert!(max - min == LTSZ - 1, "range size must equal lookup table size");
 
+        let mut gap = LTSZ;
         let mut i = 0;
         while i < LTSZ {
             let v = cm_to_usize(lookup[i]);
+            if v == 0 {
+                gap = i;
+            }
+
             assert!(v <= SZ, "lookup value exceeds number of entries");
             i += 1;
         }
 
+        assert!(
+            gap < LTSZ || SZ >= LTSZ,
+            "lookup table must not contain more keys than there are entries"
+        );
+
         Self {
             min,
-            max,
+            gap,
             lookup,
             entries: sorted_and_dedupped_entries,
+        }
+    }
+
+    /// Returns one more than the index of the entry for the given scalar index, or 0 if there is none.
+    #[inline]
+    fn lookup(&self, index: usize) -> usize {
+        let mut offset = index.wrapping_sub(self.min);
+        if offset >= LTSZ {
+            // This is a conditional move, so there's a single branch for all kinds of missing keys.
+            offset = self.gap;
+        }
+
+        // #[gamma::skip(cond.always_false, tag = "equivalent", reason = "The other branch gives the same result, it is just slower")]
+        // #[gamma::skip(relational.lt_to_gt, tag = "equivalent", reason = "The other branch gives the same result, it is just slower")]
+        if SZ < LTSZ {
+            // SAFETY: The offset is either less than the size of the lookup table, or the one of a gap. `new_raw` ensures that there is a gap
+            // when there are fewer entries than items in the lookup table.
+            #[expect(unsafe_code, reason = "Offset validated against the size of the lookup table")]
+            cm_to_usize(unsafe { *self.lookup.get_unchecked(offset) })
+        } else {
+            self.lookup.get(offset).map_or(0, |&x| cm_to_usize(x))
         }
     }
 

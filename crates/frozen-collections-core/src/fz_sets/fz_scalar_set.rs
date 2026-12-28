@@ -1,15 +1,15 @@
 use crate::analyzers::{ScalarKeyAnalysisResult, analyze_scalar_keys};
 use crate::fz_maps::FzScalarMap;
-use crate::hashers::{ScalarHasher, SpreadScalarHasher};
+use crate::hashers::{ScaledScalarHasher, SpreadScalarHasher};
 use crate::maps::decl_macros::len_trait_funcs;
-use crate::maps::{DenseScalarLookupMap, HashMap};
+use crate::maps::{DenseScalarLookupMap, HashMap, PerfectHashMap};
 use crate::sets::decl_macros::{
     bitand_trait_funcs, bitor_trait_funcs, bitxor_trait_funcs, debug_trait_funcs, into_iterator_ref_trait_funcs, into_iterator_trait_funcs,
     partial_eq_trait_funcs, set_extras_trait_funcs, set_iteration_trait_funcs, set_query_trait_funcs, sub_trait_funcs,
 };
 use crate::sets::{IntoIter, Iter, SparseScalarLookupSet};
 use crate::traits::{LargeCollection, Len, Scalar, Set, SetExtras, SetIteration, SetOps, SetQuery};
-use crate::utils::SortedAndDeduppedVec;
+use crate::utils::{SortedAndDeduppedVec, out_of_line};
 use core::fmt::Debug;
 use core::hash::Hash;
 use core::ops::{BitAnd, BitOr, BitXor, Sub};
@@ -31,10 +31,12 @@ use {
 
 #[derive(Clone)]
 enum SetTypes<T> {
-    Hash(HashMap<T, (), LargeCollection, ScalarHasher>),
-    SpreadHash(HashMap<T, (), LargeCollection, SpreadScalarHasher>),
     Dense(DenseScalarLookupMap<T, ()>),
     Sparse(SparseScalarLookupSet<T>),
+    Hash(PerfectHashMap<T, (), false, ScaledScalarHasher>),
+
+    /// Used when multiplying the values doesn't result in decent hash codes.
+    Spread(HashMap<T, (), LargeCollection, SpreadScalarHasher>),
 }
 
 /// A set optimized for fast read access with integer or enum values.
@@ -66,14 +68,13 @@ impl<T> FzScalarSet<T> {
             set_impl: match analysis {
                 ScalarKeyAnalysisResult::DenseRange => SetTypes::Dense(DenseScalarLookupMap::from_sorted_and_dedupped(entries)),
                 ScalarKeyAnalysisResult::SparseRange => SetTypes::Sparse(SparseScalarLookupSet::from_sorted_and_dedupped(entries)),
-                ScalarKeyAnalysisResult::General => {
-                    let set = HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map");
-                    if set.has_clumps() || set.has_long_slots() {
-                        SetTypes::SpreadHash(set.with_other_hasher(SpreadScalarHasher::default()))
-                    } else {
-                        SetTypes::Hash(set)
-                    }
-                }
+                ScalarKeyAnalysisResult::General => PerfectHashMap::with_scalar_keys(entries.into()).map_or_else(
+                    |entries| {
+                        let hasher = SpreadScalarHasher::default();
+                        SetTypes::Spread(HashMap::from_dedupped(entries, hasher).expect("failed to create hash map"))
+                    },
+                    SetTypes::Hash,
+                ),
             },
         }
     }
@@ -86,7 +87,7 @@ impl<T> FzScalarSet<T> {
     {
         match &self.set_impl {
             SetTypes::Hash(m) => Some(m.get_key_value(value)?.0),
-            SetTypes::SpreadHash(m) => Some(m.get_key_value(value)?.0),
+            SetTypes::Spread(m) => out_of_line(move || Some(m.get_key_value(value)?.0)),
             SetTypes::Dense(m) => Some(m.get_key_value(value)?.0),
             SetTypes::Sparse(s) => s.get(value),
         }
@@ -101,7 +102,7 @@ impl<T> FzScalarSet<T> {
     {
         match &self.set_impl {
             SetTypes::Hash(m) => m.contains_key(value),
-            SetTypes::SpreadHash(m) => m.contains_key(value),
+            SetTypes::Spread(m) => out_of_line(move || m.contains_key(value)),
             SetTypes::Dense(m) => m.contains_key(value),
             SetTypes::Sparse(s) => s.contains(value),
         }
@@ -113,7 +114,7 @@ impl<T> FzScalarSet<T> {
     pub fn len(&self) -> usize {
         match &self.set_impl {
             SetTypes::Hash(m) => m.len(),
-            SetTypes::SpreadHash(m) => m.len(),
+            SetTypes::Spread(m) => m.len(),
             SetTypes::Dense(m) => m.len(),
             SetTypes::Sparse(s) => s.len(),
         }
@@ -125,7 +126,7 @@ impl<T> FzScalarSet<T> {
     pub fn is_empty(&self) -> bool {
         match &self.set_impl {
             SetTypes::Hash(m) => m.is_empty(),
-            SetTypes::SpreadHash(m) => m.is_empty(),
+            SetTypes::Spread(m) => m.is_empty(),
             SetTypes::Dense(m) => m.is_empty(),
             SetTypes::Sparse(s) => s.is_empty(),
         }
@@ -136,7 +137,7 @@ impl<T> FzScalarSet<T> {
     pub fn iter(&self) -> Iter<'_, T> {
         match &self.set_impl {
             SetTypes::Hash(m) => Iter::new(m.iter()),
-            SetTypes::SpreadHash(m) => Iter::new(m.iter()),
+            SetTypes::Spread(m) => Iter::new(m.iter()),
             SetTypes::Dense(m) => Iter::new(m.iter()),
             SetTypes::Sparse(s) => s.iter(),
         }
@@ -145,7 +146,7 @@ impl<T> FzScalarSet<T> {
     fn into_iter(self) -> IntoIter<T> {
         match self.set_impl {
             SetTypes::Hash(m) => IntoIter::new(m.into_iter()),
-            SetTypes::SpreadHash(m) => IntoIter::new(m.into_iter()),
+            SetTypes::Spread(m) => IntoIter::new(m.into_iter()),
             SetTypes::Dense(m) => IntoIter::new(m.into_iter()),
             SetTypes::Sparse(s) => s.into_iter(),
         }
@@ -155,7 +156,7 @@ impl<T> FzScalarSet<T> {
 impl<T> Default for FzScalarSet<T> {
     fn default() -> Self {
         Self {
-            set_impl: SetTypes::Hash(HashMap::default()),
+            set_impl: SetTypes::Dense(DenseScalarLookupMap::default()),
         }
     }
 }
@@ -330,7 +331,7 @@ mod hashing_tests {
 
     fn check_implementation(expect_spread: bool, keys: &[u64]) {
         let set = FzScalarSet::new(keys.to_vec());
-        assert_eq!(matches!(set.set_impl, SetTypes::SpreadHash(_)), expect_spread);
+        assert_eq!(matches!(set.set_impl, SetTypes::Spread(_)), expect_spread);
         assert_eq!(matches!(set.set_impl, SetTypes::Hash(_)), !expect_spread);
 
         assert_eq!(set.len(), keys.len());
@@ -352,32 +353,29 @@ mod hashing_tests {
     }
 
     #[test]
-    fn spreads_clumped_keys() {
-        for step in [4096, 1 << 32, 1_000_000_000] {
+    #[cfg_attr(miri, ignore = "slow, and other tests cover the same lookups")]
+    fn multiplies_keys_with_all_kinds_of_patterns() {
+        for step in [4097, 4096, 1 << 32, 1 << 50, 1_000_000_000] {
             let keys: Vec<u64> = (0..500).map(|i| i * step).collect();
-            check_implementation(true, &keys);
+            check_implementation(false, &keys);
+
+            let keys: Vec<u64> = (0..3000).map(|i| i * step).collect();
+            check_implementation(false, &keys);
         }
 
-        // only 8 keys for each slot, but there are no slots with fewer keys
         let keys: Vec<u64> = (0..512).map(|i| (i << 40) | (i % 64)).collect();
-        check_implementation(true, &keys);
-    }
-
-    #[test]
-    fn spreads_keys_when_a_few_share_a_slot() {
-        let keys = |shared: u64| {
-            let mut keys: Vec<u64> = (0..shared).map(|i| i << 32).chain((1..1000).map(|i| (i << 40) | i)).collect();
-            keys.sort_unstable();
-            keys
-        };
-        check_implementation(false, &keys(16));
-        check_implementation(true, &keys(17));
-    }
-
-    #[test]
-    fn uses_other_keys_as_they_are() {
-        // the low bits are all different
-        let keys: Vec<u64> = (0..500).map(|i| i * 4097).collect();
         check_implementation(false, &keys);
+    }
+
+    #[test]
+    fn copes_with_hostile_keys() {
+        const MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
+        const INVERSE: u64 = 0xF1DE_83E1_9937_733D;
+        assert_eq!(MULTIPLIER.wrapping_mul(INVERSE), 1);
+
+        // the products of these all have the same upper bits
+        let mut keys: Vec<u64> = (0..1000_u64).map(|i| i.wrapping_mul(INVERSE)).collect();
+        keys.sort_unstable();
+        check_implementation(true, &keys);
     }
 }

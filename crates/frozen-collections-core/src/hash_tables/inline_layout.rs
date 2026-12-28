@@ -1,6 +1,7 @@
 //! Layouts of perfect hash tables in generated code.
 
-use crate::hash_tables::pilots::{Buckets, max_steps, reduce, select_slot, tag, try_find_pilots};
+use crate::hash_tables::inline_perfect_hash_table::{reduce, select_slot, tag};
+use crate::hash_tables::pilots::{Buckets, max_steps, try_find_pilots};
 
 #[cfg(not(feature = "std"))]
 use {alloc::boxed::Box, alloc::vec::Vec};

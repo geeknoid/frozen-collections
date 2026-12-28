@@ -79,7 +79,7 @@ mod inline_byte_positions_hasher {
         let short = b"\x11\x00\x22";
         assert_eq!(
             InlineBytePositionsHasher::<0, 2, 4, 6, 4, MUL>.hash_one(short.as_slice()),
-            expected(short.len(), &[0x11, 0x22, 0, 0])
+            expected(short.len(), &[0x11, 0x22, 0x22, 0x22])
         );
     }
 }

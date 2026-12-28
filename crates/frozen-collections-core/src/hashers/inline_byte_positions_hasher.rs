@@ -1,15 +1,11 @@
 use crate::traits::{Hasher, StrBytesHasher, impl_key_eq_using_equivalent};
+use crate::utils::byte_at;
 
 /// Hashes byte slices and strings by sampling up to 4 non-contiguous byte positions plus length.
 ///
 #[doc = include_str!("../doc_snippets/private_api_warning.md")]
 #[derive(Clone, Debug, Default)]
 pub struct InlineBytePositionsHasher<const P0: usize, const P1: usize, const P2: usize, const P3: usize, const COUNT: usize, const MUL: u64>;
-
-#[inline]
-fn byte_at(bytes: &[u8], pos: usize) -> u64 {
-    u64::from(bytes.get(pos).copied().unwrap_or(0))
-}
 
 impl<const P0: usize, const P1: usize, const P2: usize, const P3: usize, const COUNT: usize, const MUL: u64> Hasher<[u8]>
     for InlineBytePositionsHasher<P0, P1, P2, P3, COUNT, MUL>

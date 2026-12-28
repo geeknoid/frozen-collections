@@ -250,8 +250,13 @@ The available implementation strategies are:
 - **Linear Scan**. For very small collections, this avoids hashing completely by scanning through
   the entries in linear order.
 
-- **Perfect Hashing**. When a regular hash table would make some keys share a slot, this uses a small
-  additional table to give each key a slot of its own, such that lookups only ever look at a single entry.
+- **Packed Strings**. When all keys are strings of at most 32 bytes, collections created at runtime keep
+  a copy of each one right next to its hash table, which avoids following a pointer to compare a key.
+  With up to 15 bytes, small values are kept there as well, which saves reading the entry.
+
+- **Perfect Hashing**. Collections created at runtime, and macro-generated ones when a regular hash table would make
+  some keys share a slot, use a small additional table that sends every key to a slot of its own. So there's never
+  more than one key to compare.
 
 - **Classic Hashing**. This is the fallback when none of the previous strategies apply. The
   frozen implementations are generally faster than
@@ -261,8 +266,9 @@ The available implementation strategies are:
 - **Eytzinger Search**. For collections where the keys implement the [`Ord`](https://doc.rust-lang.org/std/cmp/trait.Ord.html) trait,
 a cache-friendly Eytzinger search is used.
 
-- **B-Tree Search**. For larger collections where the keys implement the [`Ord`](https://doc.rust-lang.org/std/cmp/trait.Ord.html) trait and own memory, such as
-  structs containing strings, searching an implicit B-tree leads to even fewer cache misses.
+- **Tree Search**. When the keys implement the [`Ord`](https://doc.rust-lang.org/std/cmp/trait.Ord.html) trait and own memory, such as structs containing strings,
+  a search tree with large leaves is used. Most keys only need to be tested for equality, which is much faster than
+  finding out which one comes first.
 
 ## Cargo Features
 

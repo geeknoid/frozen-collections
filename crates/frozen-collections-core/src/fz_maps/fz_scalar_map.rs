@@ -1,14 +1,15 @@
 use crate::analyzers::{ScalarKeyAnalysisResult, analyze_scalar_keys};
-use crate::hashers::{ScalarHasher, SpreadScalarHasher};
+use crate::hashers::{ScaledScalarHasher, SpreadScalarHasher};
 use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs,
     len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
 };
 use crate::maps::{
-    DenseScalarLookupMap, HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, SparseScalarLookupMap, Values, ValuesMut,
+    DenseScalarLookupMap, HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, PerfectHashMap, SparseScalarLookupMap, Values,
+    ValuesMut,
 };
 use crate::traits::{LargeCollection, Len, Map, MapExtras, MapIteration, MapQuery, Scalar};
-use crate::utils::SortedAndDeduppedVec;
+use crate::utils::{SortedAndDeduppedVec, out_of_line};
 use core::fmt::{Debug, Formatter, Result};
 use core::ops::Index;
 use equivalent::Comparable;
@@ -28,19 +29,33 @@ use {
 
 #[derive(Clone)]
 enum MapTypes<K, V> {
-    Hash(HashMap<K, V, LargeCollection, ScalarHasher>),
-    SpreadHash(HashMap<K, V, LargeCollection, SpreadScalarHasher>),
     Dense(DenseScalarLookupMap<K, V>),
     Sparse(SparseScalarLookupMap<K, V>),
+    Hash(PerfectHashMap<K, V, false, ScaledScalarHasher>),
+
+    /// Used when multiplying the keys doesn't result in decent hash codes.
+    Spread(HashMap<K, V, LargeCollection, SpreadScalarHasher>),
 }
 
 macro_rules! dispatch_map {
     ($expr:expr, $m:ident => $body:expr) => {
         match $expr {
-            MapTypes::Hash($m) => $body,
-            MapTypes::SpreadHash($m) => $body,
             MapTypes::Dense($m) => $body,
             MapTypes::Sparse($m) => $body,
+            MapTypes::Hash($m) => $body,
+            MapTypes::Spread($m) => $body,
+        }
+    };
+}
+
+/// Dispatches a lookup, keeping rarely used code out of the way.
+macro_rules! dispatch_lookup {
+    ($expr:expr, $m:ident => $body:expr) => {
+        match $expr {
+            MapTypes::Dense($m) => $body,
+            MapTypes::Sparse($m) => $body,
+            MapTypes::Hash($m) => $body,
+            MapTypes::Spread($m) => out_of_line(move || $body),
         }
     };
 }
@@ -74,14 +89,13 @@ impl<K, V> FzScalarMap<K, V> {
             map_impl: match analysis {
                 ScalarKeyAnalysisResult::DenseRange => MapTypes::Dense(DenseScalarLookupMap::from_sorted_and_dedupped(entries)),
                 ScalarKeyAnalysisResult::SparseRange => MapTypes::Sparse(SparseScalarLookupMap::from_sorted_and_dedupped(entries)),
-                ScalarKeyAnalysisResult::General => {
-                    let map = HashMap::from_dedupped(entries.into(), ScalarHasher {}).expect("failed to create hash map");
-                    if map.has_clumps() || map.has_long_slots() {
-                        MapTypes::SpreadHash(map.with_other_hasher(SpreadScalarHasher::default()))
-                    } else {
-                        MapTypes::Hash(map)
-                    }
-                }
+                ScalarKeyAnalysisResult::General => PerfectHashMap::with_scalar_keys(entries.into()).map_or_else(
+                    |entries| {
+                        let hasher = SpreadScalarHasher::default();
+                        MapTypes::Spread(HashMap::from_dedupped(entries, hasher).expect("failed to create hash map"))
+                    },
+                    MapTypes::Hash,
+                ),
             },
         }
     }
@@ -92,7 +106,7 @@ impl<K, V> FzScalarMap<K, V> {
     where
         Q: Scalar + Comparable<K>,
     {
-        dispatch_map!(&self.map_impl, m => m.get(key))
+        dispatch_lookup!(&self.map_impl, m => m.get(key))
     }
 
     #[doc = include_str!("../doc_snippets/get_mut.md")]
@@ -101,7 +115,7 @@ impl<K, V> FzScalarMap<K, V> {
     where
         Q: Scalar + Comparable<K>,
     {
-        dispatch_map!(&mut self.map_impl, m => m.get_mut(key))
+        dispatch_lookup!(&mut self.map_impl, m => m.get_mut(key))
     }
 
     #[doc = include_str!("../doc_snippets/get_key_value.md")]
@@ -110,7 +124,7 @@ impl<K, V> FzScalarMap<K, V> {
     where
         Q: Scalar + Comparable<K>,
     {
-        dispatch_map!(&self.map_impl, m => m.get_key_value(key))
+        dispatch_lookup!(&self.map_impl, m => m.get_key_value(key))
     }
 
     #[doc = include_str!("../doc_snippets/contains_key.md")]
@@ -120,7 +134,7 @@ impl<K, V> FzScalarMap<K, V> {
     where
         Q: Scalar + Comparable<K>,
     {
-        dispatch_map!(&self.map_impl, m => m.contains_key(key))
+        dispatch_lookup!(&self.map_impl, m => m.contains_key(key))
     }
 
     #[doc = include_str!("../doc_snippets/get_disjoint_mut.md")]
@@ -388,7 +402,7 @@ mod hashing_tests {
 
     fn check_implementation(expect_spread: bool, keys: &[u64]) {
         let map = FzScalarMap::new(keys.iter().map(|&key| (key, key + 1)).collect());
-        assert_eq!(matches!(map.map_impl, MapTypes::SpreadHash(_)), expect_spread);
+        assert_eq!(matches!(map.map_impl, MapTypes::Spread(_)), expect_spread);
         assert_eq!(matches!(map.map_impl, MapTypes::Hash(_)), !expect_spread);
 
         assert_eq!(map.len(), keys.len());
@@ -407,49 +421,29 @@ mod hashing_tests {
     }
 
     #[test]
-    fn spreads_clumped_keys() {
-        for step in [4096, 1 << 32, 1_000_000_000] {
+    #[cfg_attr(miri, ignore = "slow, and other tests cover the same lookups")]
+    fn multiplies_keys_with_all_kinds_of_patterns() {
+        for step in [4097, 4096, 1 << 32, 1 << 50, 1_000_000_000] {
             let keys: Vec<u64> = (0..500).map(|i| i * step).collect();
-            check_implementation(true, &keys);
+            check_implementation(false, &keys);
+
+            let keys: Vec<u64> = (0..3000).map(|i| i * step).collect();
+            check_implementation(false, &keys);
         }
 
-        // only 8 keys for each slot, but there are no slots with fewer keys
         let keys: Vec<u64> = (0..512).map(|i| (i << 40) | (i % 64)).collect();
-        check_implementation(true, &keys);
-    }
-
-    #[test]
-    fn spreads_keys_when_a_few_share_a_slot() {
-        let keys = |shared: u64| {
-            let mut keys: Vec<u64> = (0..shared).map(|i| i << 32).chain((1..1000).map(|i| (i << 40) | i)).collect();
-            keys.sort_unstable();
-            keys
-        };
-        check_implementation(false, &keys(16));
-        check_implementation(true, &keys(17));
-    }
-
-    #[test]
-    fn uses_other_keys_as_they_are() {
-        // the low bits are all different
-        let keys: Vec<u64> = (0..500).map(|i| i * 4097).collect();
         check_implementation(false, &keys);
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
     fn copes_with_hostile_keys() {
-        // the inverse of the last step of SplitMix64
-        let find_key = |x: u64| {
-            let x = (x ^ (x >> 31) ^ (x >> 62)).wrapping_mul(0x3196_42B2_D24D_8EC3);
-            let x = (x ^ (x >> 27) ^ (x >> 54)).wrapping_mul(0x96DE_1B17_3F11_9089);
-            x ^ (x >> 30) ^ (x >> 60)
-        };
+        const MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
+        const INVERSE: u64 = 0xF1DE_83E1_9937_733D;
+        assert_eq!(MULTIPLIER.wrapping_mul(INVERSE), 1);
 
-        // These all end up in the same slot with a hash function that anyone can compute. They also share their low bits,
-        // such that they don't get used as they are.
-        let keys = (0..).map(|i| find_key(i << 14)).filter(|key| key % 32 == 0).take(10_000);
-        let map = FzScalarMap::new(keys.map(|key| (key, key)).collect());
-        assert!(matches!(map.map_impl, MapTypes::SpreadHash(map) if !map.has_clumps() && !map.has_long_slots()));
+        // the products of these all have the same upper bits
+        let mut keys: Vec<u64> = (0..1000_u64).map(|i| i.wrapping_mul(INVERSE)).collect();
+        keys.sort_unstable();
+        check_implementation(true, &keys);
     }
 }

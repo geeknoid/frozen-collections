@@ -9,6 +9,7 @@ use frozen_collections_core::inline_maps::InlineEytzingerSearchMap;
 use frozen_collections_core::inline_sets::InlineEytzingerSearchSet;
 use frozen_collections_core::macros::fz_scalar_map_macro;
 use frozen_collections_core::maps::*;
+use frozen_collections_core::sets::ScanSet;
 use hashbrown::HashMap as HashbrownMap;
 use hashbrown::HashSet as HashbrownSet;
 use quote::quote;
@@ -98,6 +99,12 @@ macro_rules! test_all {
         test_map_iter(&m, &map_reference);
         test_map_iter_mut(&mut m, &map_reference);
         test_map_serialization::<_, _, _, FzHashMap<_, _>>(&m);
+
+        let s = ScanSet::from(ScanMap::new(map_input.clone()));
+        test_set(&s, &set_reference, &set_other);
+        test_set_ops(&s, &set_reference, &set_other);
+        test_set_iter(&s, &set_reference);
+        test_set_serialization::<_, _, FzHashSet<_>>(&s);
 
         if let Ok(mut m) = DenseScalarLookupMap::new(map_input.clone()) {
             test_map(&m, &map_reference, &map_other);
@@ -470,6 +477,8 @@ fn test_set_empties() {
     test_set_empty(&hashbrown::HashSet::<i32>::default());
     test_set_empty(&hashbrown::HashSet::<i32>::from_iter(vec![]));
 
+    test_set_empty(&ScanSet::<i32>::from(ScanMap::default()));
+
     test_set_empty(&FzHashSet::<i32>::default());
     test_set_empty(&FzHashSet::<i32>::from(FzHashMap::new(vec![])));
 
@@ -550,7 +559,7 @@ fn edge_cases() {
     #[cfg(feature = "compact_str")]
     let set_reference = HashbrownSet::from_iter(["A", b, "C"].into_iter().map(CompactString::from));
     #[cfg(not(feature = "compact_str"))]
-    let set_reference = HashbrownSet::from_iter(["A", b, "C"].into_iter().map(Box::<str>::from));
+    let set_reference = HashbrownSet::from_iter(["A", b, "C"]);
     let set_other = set_reference.clone();
 
     let s = fz_string_set!({ "A", b, "C", });

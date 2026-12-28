@@ -35,7 +35,6 @@ use {
 #[derive(Clone)]
 pub struct SparseScalarLookupMap<K, V, CM = LargeCollection> {
     min: usize,
-    max: usize,
     lookup: Box<[CM]>,
     entries: Box<[(K, V)]>,
 }
@@ -82,7 +81,8 @@ where
         let span = max.checked_sub(min).expect("keys must be sorted with min <= max");
         let count = span.checked_add(1).expect("key range must not span the full usize space");
 
-        let mut lookup = vec![CM::ZERO; count];
+        // the last item is for keys which are out of range
+        let mut lookup = vec![CM::ZERO; count + 1];
 
         for (i, entry) in entries.iter().enumerate() {
             let index_in_lookup = entry.0.index().checked_sub(min).expect("key index must be >= min");
@@ -92,24 +92,34 @@ where
 
         Self {
             min,
-            max,
             lookup: lookup.into_boxed_slice(),
             entries: entries.into_boxed_slice(),
         }
+    }
+
+    /// Returns one more than the index of the entry for the given scalar index, or 0 if there is none.
+    #[inline]
+    fn lookup(&self, index: usize) -> usize {
+        // Using the last item instead of checking the range means that there's a single branch for all kinds of missing keys.
+        let offset = index.wrapping_sub(self.min).min(self.lookup.len() - 1);
+        // SAFETY: The offset is at most that of the last item, and there's always one.
+        #[expect(unsafe_code, reason = "The offset is limited to the size of the lookup table")]
+        crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(offset) })
     }
 
     sparse_scalar_lookup_primary_funcs!();
     common_primary_funcs!(non_const_len, entries);
 }
 
-impl<K, V, CM> Default for SparseScalarLookupMap<K, V, CM> {
+impl<K, V, CM> Default for SparseScalarLookupMap<K, V, CM>
+where
+    CM: CollectionMagnitude,
+{
     fn default() -> Self {
         Self {
-            // min > max indicates an empty map
-            // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "any min > max makes index >= self.min && index <= self.max always false for all usize values")]
-            min: 1,
-            max: 0,
-            lookup: Box::new([]),
+            // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "The lowest index does not matter without any entries")]
+            min: 0,
+            lookup: Box::new([CM::ZERO]),
             entries: Box::new([]),
         }
     }
@@ -268,7 +278,7 @@ mod tests {
         assert_eq!(map.get(&100), Some(&"c"));
         assert_eq!(map.get(&1000), Some(&"d"));
 
-        assert_eq!(map.lookup.len(), 1000);
+        assert_eq!(map.lookup.len(), 1001);
         assert_eq!(map.get(&0), None);
         assert_eq!(map.get(&2), None);
         assert_eq!(map.get(&999), None);

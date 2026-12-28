@@ -186,6 +186,7 @@ where
     /// Returns whether so many entries share a slot that successful lookups look at more than two entries on average.
     ///
     /// This doesn't happen with a decent hash function, even in a table which is completely full.
+    #[cfg(any(feature = "emit", feature = "macros", test))]
     pub(crate) fn has_clumps(&self) -> bool {
         // this doesn't fit in 32 bits when all the entries of a large collection end up in the same slot
         let extra_comparisons: u64 = self
@@ -197,18 +198,6 @@ where
             .sum();
 
         extra_comparisons > self.entries.len() as u64
-    }
-
-    /// Returns whether so many entries share a single slot that somebody may have picked them on purpose.
-    ///
-    /// Even with billions of entries, it's very unlikely for a decent hash function to get there.
-    pub(crate) fn has_long_slots(&self) -> bool {
-        const MAX_ENTRIES_PER_SLOT: usize = 16;
-
-        self.slots
-            .iter()
-            .zip(self.slots.iter().skip(1))
-            .any(|(slot, next_slot)| next_slot.first_index() - slot.first_index() > MAX_ENTRIES_PER_SLOT)
     }
 
     /// The slots in the form used by inline hash tables.
@@ -252,7 +241,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::traits::MediumCollection;
 
     #[test]
     fn new_rejects_excess_entries_with_exact_error() {
@@ -354,19 +342,5 @@ mod tests {
         assert!(!has_clumps(12, 4));
         assert!(has_clumps(16, 4));
         assert!(!has_clumps(16, 16));
-    }
-
-    #[test]
-    fn has_long_slots_when_a_single_slot_is_overused() {
-        let has_long_slots = |shared: u64| {
-            let codes = (0..shared).map(|i| i * 1024).chain(1..1000).collect();
-            let table = HashTable::<u64, MediumCollection>::new(DeduppedVec::using_eq(codes, |a, b| a == b), |&x| x).unwrap();
-            assert!(!table.has_clumps());
-            table.has_long_slots()
-        };
-
-        assert!(!has_long_slots(1));
-        assert!(!has_long_slots(16));
-        assert!(has_long_slots(17));
     }
 }
