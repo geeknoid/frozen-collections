@@ -1,11 +1,11 @@
 use crate::hash_tables::PerfectHashTable;
-use crate::hashers::BridgeHasher;
+use crate::hashers::ScaledScalarHasher;
 use crate::maps::decl_macros::{
     common_primary_funcs, debug_trait_funcs, get_disjoint_mut_funcs, hash_primary_funcs, into_iterator_trait_funcs,
     into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs,
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
-use crate::traits::{CollectionMagnitude, Hasher, KeyEq, SmallCollection, StrBytesHasher};
+use crate::traits::{Hasher, KeyEq, Scalar, StrBytesHasher};
 use crate::utils::DeduppedVec;
 use core::fmt::{Debug, Formatter, Result};
 use equivalent::Equivalent;
@@ -17,16 +17,14 @@ use equivalent::Equivalent;
 #[doc = include_str!("../doc_snippets/hash_warning.md")]
 ///
 #[derive(Clone)]
-pub struct PerfectHashMap<K, V, CM = SmallCollection, H = BridgeHasher> {
-    entries: PerfectHashTable<(K, V), CM>,
+pub(crate) struct PerfectHashMap<K, V, const TAGS: bool, H> {
+    entries: PerfectHashTable<(K, V), TAGS>,
     hasher: H,
 }
 
-impl<K, V, CM, H> PerfectHashMap<K, V, CM, H>
-where
-    CM: CollectionMagnitude,
-{
-    /// Creates a frozen map, or gives everything back if the hash codes don't allow for perfect hashing.
+#[expect(dead_code, unreachable_pub, reason = "These macros are mostly for public types")]
+impl<K, V, const TAGS: bool, H> PerfectHashMap<K, V, TAGS, H> {
+    /// Creates a frozen map, or gives everything back if the hash codes aren't good enough.
     pub(crate) fn from_dedupped(entries: DeduppedVec<(K, V)>, hasher: H) -> core::result::Result<Self, (DeduppedVec<(K, V)>, H)>
     where
         H: Hasher<K>,
@@ -41,72 +39,32 @@ where
     common_primary_funcs!(non_const_len, entries entries);
 }
 
-impl<K, V, CM, H> IntoIterator for PerfectHashMap<K, V, CM, H>
+impl<K, V> PerfectHashMap<K, V, false, ScaledScalarHasher>
 where
-    CM: CollectionMagnitude,
+    K: Scalar,
 {
+    /// Creates a frozen map, or gives the entries back if multiplying the keys doesn't result in decent hash codes.
+    pub(crate) fn with_scalar_keys(entries: DeduppedVec<(K, V)>) -> core::result::Result<Self, DeduppedVec<(K, V)>> {
+        Self::from_dedupped(entries, ScaledScalarHasher).map_err(|(entries, _)| entries)
+    }
+}
+
+impl<K, V, const TAGS: bool, H> IntoIterator for PerfectHashMap<K, V, TAGS, H> {
     into_iterator_trait_funcs!();
 }
 
-impl<'a, K, V, CM, H> IntoIterator for &'a PerfectHashMap<K, V, CM, H>
-where
-    CM: CollectionMagnitude,
-{
+impl<'a, K, V, const TAGS: bool, H> IntoIterator for &'a PerfectHashMap<K, V, TAGS, H> {
     into_iterator_trait_ref_funcs!();
 }
 
-impl<'a, K, V, CM, H> IntoIterator for &'a mut PerfectHashMap<K, V, CM, H>
-where
-    CM: CollectionMagnitude,
-{
+impl<'a, K, V, const TAGS: bool, H> IntoIterator for &'a mut PerfectHashMap<K, V, TAGS, H> {
     into_iterator_trait_mut_ref_funcs!();
 }
 
-impl<K, V, CM, H> Debug for PerfectHashMap<K, V, CM, H>
+impl<K, V, const TAGS: bool, H> Debug for PerfectHashMap<K, V, TAGS, H>
 where
     K: Debug,
     V: Debug,
-    CM: CollectionMagnitude,
 {
     debug_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hashers::BytesHasher;
-    use alloc::format;
-
-    #[test]
-    fn looks_up_bytes() {
-        let entries = DeduppedVec::from_unique(vec![("a", 1), ("b", 2), ("c", 3)]);
-        let mut map = PerfectHashMap::<_, _, SmallCollection, _>::from_dedupped(entries, <BytesHasher>::default())
-            .ok()
-            .unwrap();
-
-        assert_eq!(map.get_bytes(b"b"), Some(&2));
-        assert_eq!(map.get_bytes(b"d"), None);
-        assert_eq!(map.get_key_value_bytes(b"c"), Some((&"c", &3)));
-        assert_eq!(map.get_key_value_bytes(b"d"), None);
-        assert!(map.contains_key_bytes(b"a"));
-        assert!(!map.contains_key_bytes(b"d"));
-
-        *map.get_bytes_mut(b"b").unwrap() += 10;
-        assert_eq!(map.get_bytes_mut(b"d"), None);
-        assert_eq!(map.get("b"), Some(&12));
-    }
-
-    #[test]
-    fn iterates_and_formats() {
-        let entries = DeduppedVec::from_unique(vec![(1, 2)]);
-        let mut map = PerfectHashMap::<_, _>::from_dedupped(entries, <BridgeHasher>::default())
-            .ok()
-            .unwrap();
-
-        for (_, value) in &mut map {
-            *value += 1;
-        }
-        assert_eq!((&map).into_iter().collect::<Vec<_>>(), [(&1, &3)]);
-        assert_eq!(format!("{map:?}"), "{1: 3}");
-    }
 }

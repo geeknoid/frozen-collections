@@ -456,3 +456,51 @@ fn non_contiguous_byte_positions_string_collections() {
     assert_eq!(scattered_map.get_bytes(b"aa3bbb1z"), Some(&8));
     assert_eq!(scattered_map.get("aa9bbb9z"), None);
 }
+
+/// `FzStringMap` and `FzStringSet` don't support `String`, but collections with fewer than 4 entries don't need them.
+#[test]
+fn small_collections_support_any_key_type() {
+    let key = |s: &str| s.to_string();
+
+    fz_string_map!(let mut map: StringMap<String, i32>, { key("a"): 1, key("b"): 2, key("a"): 3 });
+    assert_eq!(map.len(), 2);
+    assert_eq!(map.get("a"), Some(&3));
+    assert_eq!(map.get("c"), None);
+    assert_eq!(map.get_bytes(b"b"), Some(&2));
+    *map.get_mut("b").unwrap() = 4;
+    let mut entries: Vec<(String, i32)> = map.into_iter().collect();
+    entries.sort_unstable();
+    assert_eq!(entries, [(key("a"), 3), (key("b"), 4)]);
+
+    fz_string_set!(let set: StringSet<String>, { key("a"), key("b"), key("a") });
+    assert_eq!(set.len(), 2);
+    assert_eq!(set.get("a"), Some(&key("a")));
+    assert!(!set.contains("c"));
+    assert!(!set.is_empty());
+    assert_eq!(set.get_bytes(b"b"), Some(&key("b")));
+    assert_eq!(set.get_bytes(b"c"), None);
+    assert!(set.contains_bytes(b"a"));
+    assert!(!set.contains_bytes(b"c"));
+}
+
+#[cfg(not(feature = "compact_str"))]
+#[test]
+fn small_collections_keep_the_type_of_their_keys() {
+    let owned = String::from("a");
+    let borrowed = owned.as_str();
+
+    let map = fz_string_map!({ owned.clone(): 1 });
+    let key: &String = map.iter().next().unwrap().0;
+    assert_eq!(key, "a");
+
+    // these outlive the collections, so they must be the original keys
+    let keys: [&str; 6] = [
+        *fz_string_map!({ borrowed: 1, "b": 2 }).get_key_value("a").unwrap().0,
+        *fz_hash_map!({ borrowed: 1, "b": 2 }).get_key_value("a").unwrap().0,
+        *fz_ordered_map!({ borrowed: 1, "b": 2 }).get_key_value("a").unwrap().0,
+        *fz_string_set!({ borrowed, "b" }).get("a").unwrap(),
+        *fz_hash_set!({ borrowed, "b" }).get("a").unwrap(),
+        *fz_ordered_set!({ borrowed, "b" }).get("a").unwrap(),
+    ];
+    assert_eq!(keys, ["a"; 6]);
+}

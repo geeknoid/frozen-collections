@@ -33,12 +33,6 @@ impl Effort {
         max_hashes: 1 << 18,
         good_slots_per_key: 4,
     };
-
-    /// For use when creating collections at runtime, where this adds to the cost of construction.
-    pub(crate) const RUNTIME: Self = Self {
-        max_hashes: 1 << 13,
-        good_slots_per_key: 8,
-    };
 }
 
 /// Beyond this many keys, the odds of finding a perfect hash in a table of a reasonable size are negligible.
@@ -194,20 +188,6 @@ mod tests {
         // 64, 32, and 16 slots
         assert_eq!(result, Some(found(7, 16)));
         assert_eq!(calls.get(), 4 * 3);
-    }
-
-    #[test]
-    fn makes_less_of_an_effort_at_runtime() {
-        let calls = Cell::new(0);
-        let result = find_perfect_hash(4, 7, Effort::RUNTIME, |_, _| {
-            calls.set(calls.get() + 1);
-            0
-        });
-
-        assert_eq!(result, None);
-        assert_eq!(calls.get(), 1 << 13);
-
-        assert_eq!(find_perfect_hash(4, 7, Effort::RUNTIME, |_, i| i as u64), Some(found(7, 32)));
     }
 
     #[cfg(any(feature = "emit", feature = "macros"))]

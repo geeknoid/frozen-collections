@@ -5,7 +5,7 @@ use crate::maps::decl_macros::{
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
 use crate::traits::{Len, Map, MapExtras, MapIteration, MapQuery};
-use crate::utils::{SortedAndDeduppedVec, btree_layout, btree_search_by, eytzinger_layout, eytzinger_search_by};
+use crate::utils::{SearchTree, SortedAndDeduppedVec, eytzinger_layout, eytzinger_search_by};
 use core::fmt::{Debug, Formatter, Result};
 use core::mem::needs_drop;
 use core::ops::Index;
@@ -21,13 +21,13 @@ use {
     serde::{Serialize, Serializer},
 };
 
-/// The number of keys in each node of the B-tree layout.
+/// The number of keys in each inner node of the search tree.
 const KEYS_PER_NODE: usize = 8;
 
-/// With fewer entries than this, a B-tree layout doesn't pay off.
-const MIN_BTREE_LEN: usize = 32;
+/// The number of keys that can be in each leaf of the search tree.
+const MAX_LEAF_LEN: usize = 32;
 
-/// A general-purpose map implemented using Eytzinger search, or B-tree search for larger maps whose keys are costly to compare.
+/// A general-purpose map implemented using Eytzinger search, or using a search tree if keys are costly to compare.
 ///
 #[doc = include_str!("../doc_snippets/private_api_warning.md")]
 #[doc = include_str!("../doc_snippets/about.md")]
@@ -40,9 +40,18 @@ pub struct OrderedSearchMap<K, V> {
 
     // Always has the same length as `keys`, with the value for `keys[i]` at `values[i]`.
     values: Box<[V]>,
+
+    /// Describes the layout of the keys, unless Eytzinger search is used.
+    tree: SearchTree<KEYS_PER_NODE>,
 }
 
 impl<K, V> OrderedSearchMap<K, V> {
+    /// Whether to use a search tree with large leaves rather than an Eytzinger layout.
+    ///
+    /// Keys which own memory, such as strings, are costly to compare and to pull into the cache. Other keys tend to be made of
+    /// numbers, which are so cheap to compare that Eytzinger search is faster.
+    const USE_TREE: bool = needs_drop::<K>();
+
     /// Creates a frozen map.
     #[must_use]
     pub fn new(entries: Vec<(K, V)>) -> Self
@@ -57,25 +66,21 @@ impl<K, V> OrderedSearchMap<K, V> {
     #[must_use]
     pub(crate) fn from_sorted_and_dedupped(entries: SortedAndDeduppedVec<(K, V)>) -> Self {
         let mut entries = entries.into_vec();
-        if Self::use_btree(entries.len()) {
-            btree_layout::<KEYS_PER_NODE, _>(&mut entries);
+        // #[gamma::skip(cond.always_false, tag = "equivalent", reason = "Finds the same keys, only slower")]
+        let tree = if Self::USE_TREE {
+            // #[gamma::skip(expr.increment, tag = "equivalent", reason = "Finds the same keys, only slower")]
+            // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "Finds the same keys, only slower")]
+            SearchTree::new(&mut entries, MAX_LEAF_LEN)
         } else {
             eytzinger_layout(&mut entries);
-        }
-
+            SearchTree::default()
+        };
         let (keys, values): (Vec<K>, Vec<V>) = entries.into_iter().unzip();
         Self {
             keys: keys.into_boxed_slice(),
             values: values.into_boxed_slice(),
+            tree,
         }
-    }
-
-    /// Whether a map with this many entries uses a B-tree layout rather than an Eytzinger layout.
-    #[inline]
-    const fn use_btree(len: usize) -> bool {
-        // Keys which own memory, such as strings, are costly to compare and to pull into the cache. Other
-        // keys tend to be made of numbers, which are so cheap to compare that Eytzinger search is faster.
-        needs_drop::<K>() && len >= MIN_BTREE_LEN
     }
 
     ordered_search_primary_funcs!();
@@ -86,8 +91,9 @@ impl<K, V> OrderedSearchMap<K, V> {
         Q: ?Sized + Comparable<K>,
     {
         let compare = |k| key.compare(k).reverse();
-        if Self::use_btree(self.keys.len()) {
-            btree_search_by::<KEYS_PER_NODE, _>(&self.keys, compare)
+        // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "The default tree has a single leaf, so this finds the same keys, only slower")]
+        if Self::USE_TREE {
+            self.tree.find(&self.keys, compare, |k| key.equivalent(k))
         } else {
             eytzinger_search_by(&self.keys, compare)
         }
@@ -101,6 +107,7 @@ impl<K, V> Default for OrderedSearchMap<K, V> {
         Self {
             keys: Box::default(),
             values: Box::default(),
+            tree: SearchTree::default(),
         }
     }
 }
@@ -219,8 +226,7 @@ mod tests {
 
     #[test]
     fn picks_a_layout() {
-        assert!(!OrderedSearchMap::<String, ()>::use_btree(MIN_BTREE_LEN - 1));
-        assert!(OrderedSearchMap::<String, ()>::use_btree(MIN_BTREE_LEN));
-        assert!(!OrderedSearchMap::<u128, ()>::use_btree(MIN_BTREE_LEN));
+        const { assert!(OrderedSearchMap::<String, ()>::USE_TREE) };
+        const { assert!(!OrderedSearchMap::<u128, ()>::USE_TREE) };
     }
 }

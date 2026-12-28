@@ -29,7 +29,6 @@ use {
 #[derive(Clone)]
 pub struct InlineDenseScalarLookupMap<K, V, const SZ: usize> {
     min: usize,
-    max: usize,
     entries: [(K, V); SZ],
 }
 
@@ -53,7 +52,6 @@ impl<K, V, const SZ: usize> InlineDenseScalarLookupMap<K, V, SZ> {
 
         Self {
             min,
-            max,
             entries: sorted_and_dedupped_entries,
         }
     }

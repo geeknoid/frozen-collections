@@ -62,65 +62,12 @@ where
     where
         H: Hasher<K>,
     {
-        Self::from_dedupped_with_num_hash_slots(entries, hasher, None)
-    }
-
-    /// Creates a frozen map with a specific number of hash slots, or with a suitable number if `None`.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the number of entries in the vector exceeds the magnitude of the collection as
-    /// specified by the `CM` generic argument.
-    pub(crate) fn from_dedupped_with_num_hash_slots(
-        entries: DeduppedVec<(K, V)>,
-        hasher: H,
-        num_hash_slots: Option<usize>,
-    ) -> core::result::Result<Self, String>
-    where
-        H: Hasher<K>,
-    {
         let c = &hasher;
         let h = |entry: &(K, V)| c.hash_one(&entry.0);
         Ok(Self {
-            entries: HashTable::<(K, V), CM>::with_num_hash_slots(entries, h, num_hash_slots)?,
+            entries: HashTable::<(K, V), CM>::with_num_hash_slots(entries, h, None)?,
             hasher,
         })
-    }
-
-    /// Returns whether lookups are slow because the hasher doesn't suit the keys.
-    pub(crate) fn has_clumps(&self) -> bool {
-        self.entries.has_clumps()
-    }
-
-    /// Returns whether lookups are slow for some of the keys.
-    pub(crate) fn has_long_slots(&self) -> bool {
-        self.entries.has_long_slots()
-    }
-
-    pub(crate) fn into_dedupped(self) -> DeduppedVec<(K, V)> {
-        DeduppedVec::from_unique(self.entries.entries.into_vec())
-    }
-
-    /// Creates a map with the same entries, using the table size that causes the fewest collisions.
-    pub(crate) fn with_best_size(self) -> Self
-    where
-        H: Hasher<K>,
-    {
-        let entries = DeduppedVec::from_unique(self.entries.entries.into_vec());
-        Self::from_dedupped(entries, self.hasher).unwrap_or_else(|_| unreachable!("the number of entries didn't change"))
-    }
-
-    /// Creates a map with the same entries, but using another hasher.
-    pub(crate) fn with_other_hasher<H2>(self, hasher: H2) -> HashMap<K, V, CM, H2>
-    where
-        H2: Hasher<K>,
-    {
-        HashMap::from_dedupped(self.into_dedupped(), hasher).unwrap_or_else(|_| unreachable!("the number of entries didn't change"))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn has_collisions(&self) -> bool {
-        self.entries.has_collisions()
     }
 
     hash_primary_funcs!();
@@ -302,22 +249,4 @@ where
     CM: CollectionMagnitude,
 {
     serialize_trait_funcs!();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hashers::LengthHasher;
-
-    #[test]
-    fn honors_the_requested_number_of_hash_slots() {
-        let entries = || DeduppedVec::using_eq(vec![("a", 1), ("bb", 2)], |x, y| x.0 == y.0);
-
-        let map = HashMap::<_, _, SmallCollection, _>::from_dedupped_with_num_hash_slots(entries(), LengthHasher, Some(64)).unwrap();
-        assert_eq!(map.entries.num_hash_slots(), 64);
-        assert_eq!(map.get("bb"), Some(&2));
-
-        let map = HashMap::<_, _, SmallCollection, _>::from_dedupped(entries(), LengthHasher).unwrap();
-        assert_eq!(map.entries.num_hash_slots(), 2);
-    }
 }

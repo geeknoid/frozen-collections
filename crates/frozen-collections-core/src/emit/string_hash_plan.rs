@@ -7,7 +7,7 @@ use crate::analyzers::{
 use crate::hash_tables::{HashTable, InlineLayout, MAX_INLINE_LAYOUT_KEYS, find_inline_layout};
 use crate::hashers::{BytesHasher, StableState, hash_byte_slice};
 use crate::traits::{Hasher, LargeCollection};
-use crate::utils::DeduppedVec;
+use crate::utils::{DeduppedVec, byte_at};
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -179,7 +179,7 @@ impl StringHashPlan {
 pub(super) fn hash_byte_positions(key: &[u8], positions: &[usize], mul: u64) -> u64 {
     let mut packed = (key.len() as u64) << 32;
     for (i, &pos) in positions.iter().enumerate() {
-        packed |= u64::from(key.get(pos).copied().unwrap_or(0)) << (i * 8);
+        packed |= byte_at(key, pos) << (i * 8);
     }
 
     let h = packed.wrapping_mul(mul);

@@ -104,6 +104,16 @@ impl Generator {
         )
     }
 
+    /// Generates a collection that accepts keys of any type, and which tolerates duplicates.
+    #[cfg(feature = "macros")]
+    pub(super) fn gen_scan<K>(self, entries: Vec<CollectionEntry<K>>) -> Output {
+        self.gen_fz_collection(
+            entries,
+            quote!(::frozen_collections::maps::ScanMap),
+            quote!(::frozen_collections::sets::ScanSet),
+        )
+    }
+
     #[cfg(feature = "macros")]
     fn gen_fz_collection<K>(self, entries: Vec<CollectionEntry<K>>, map_type: TokenStream, set_type: TokenStream) -> Output {
         let key_type = &self.key_type;

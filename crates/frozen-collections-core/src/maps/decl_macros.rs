@@ -100,11 +100,11 @@ macro_rules! dense_scalar_lookup_primary_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            let index = key.index();
-            (index >= self.min && index <= self.max).then(|| {
-                // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
-                #[expect(unsafe_code, reason = "Index validated against min..=max and entries length")]
-                let entry = unsafe { self.entries.get_unchecked(index - self.min) };
+            let index = key.index().wrapping_sub(self.min);
+            (index < self.entries.len()).then(|| {
+                // SAFETY: The index was just checked
+                #[expect(unsafe_code, reason = "Index validated against the number of entries")]
+                let entry = unsafe { self.entries.get_unchecked(index) };
                 &entry.1
             })
         }
@@ -115,11 +115,11 @@ macro_rules! dense_scalar_lookup_primary_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            let index = key.index();
-            (index >= self.min && index <= self.max).then(|| {
-                // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
-                #[expect(unsafe_code, reason = "Index validated against min..=max and entries length")]
-                let entry = unsafe { self.entries.get_unchecked_mut(index - self.min) };
+            let index = key.index().wrapping_sub(self.min);
+            (index < self.entries.len()).then(|| {
+                // SAFETY: The index was just checked
+                #[expect(unsafe_code, reason = "Index validated against the number of entries")]
+                let entry = unsafe { self.entries.get_unchecked_mut(index) };
                 &mut entry.1
             })
         }
@@ -130,11 +130,11 @@ macro_rules! dense_scalar_lookup_primary_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            let index = key.index();
-            (index >= self.min && index <= self.max).then(|| {
-                // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
-                #[expect(unsafe_code, reason = "Index validated against min..=max and entries length")]
-                let entry = unsafe { self.entries.get_unchecked(index - self.min) };
+            let index = key.index().wrapping_sub(self.min);
+            (index < self.entries.len()).then(|| {
+                // SAFETY: The index was just checked
+                #[expect(unsafe_code, reason = "Index validated against the number of entries")]
+                let entry = unsafe { self.entries.get_unchecked(index) };
                 (&entry.0, &entry.1)
             })
         }
@@ -146,8 +146,7 @@ macro_rules! dense_scalar_lookup_primary_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            let index = key.index();
-            index >= self.min && index <= self.max
+            key.index().wrapping_sub(self.min) < self.entries.len()
         }
 
         #[inline]
@@ -155,8 +154,8 @@ macro_rules! dense_scalar_lookup_primary_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            let index = key.index();
-            (index >= self.min && index <= self.max).then(|| index - self.min)
+            let index = key.index().wrapping_sub(self.min);
+            (index < self.entries.len()).then_some(index)
         }
 
         get_disjoint_mut_funcs!("Scalar");
@@ -884,22 +883,13 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            let index = key.index();
-            if index >= self.min && index <= self.max {
-                let index_in_lookup = index - self.min;
-
-                // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
-                #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
-                (index_in_entries > 0).then(|| {
-                    // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
-                    #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
-                    let entry = unsafe { self.entries.get_unchecked(index_in_entries - 1) };
-                    &entry.1
-                })
-            } else {
-                None
-            }
+            let index_in_entries = self.lookup(key.index());
+            (index_in_entries > 0).then(|| {
+                // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
+                #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
+                let entry = unsafe { self.entries.get_unchecked(index_in_entries - 1) };
+                &entry.1
+            })
         }
 
         #[doc = include_str!("../doc_snippets/get_mut.md")]
@@ -908,22 +898,13 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            let index = key.index();
-            if index >= self.min && index <= self.max {
-                let index_in_lookup = index - self.min;
-
-                // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
-                #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
-                (index_in_entries > 0).then(|| {
-                    // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
-                    #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
-                    let entry = unsafe { self.entries.get_unchecked_mut(index_in_entries - 1) };
-                    &mut entry.1
-                })
-            } else {
-                None
-            }
+            let index_in_entries = self.lookup(key.index());
+            (index_in_entries > 0).then(|| {
+                // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
+                #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
+                let entry = unsafe { self.entries.get_unchecked_mut(index_in_entries - 1) };
+                &mut entry.1
+            })
         }
 
         #[doc = include_str!("../doc_snippets/get_key_value.md")]
@@ -932,22 +913,13 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            let index = key.index();
-            if index >= self.min && index <= self.max {
-                let index_in_lookup = index - self.min;
-
-                // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
-                #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
-                (index_in_entries > 0).then(|| {
-                    // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
-                    #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
-                    let entry = unsafe { self.entries.get_unchecked(index_in_entries - 1) };
-                    (&entry.0, &entry.1)
-                })
-            } else {
-                None
-            }
+            let index_in_entries = self.lookup(key.index());
+            (index_in_entries > 0).then(|| {
+                // SAFETY: `new_raw` and the other constructors ensure that no value in the lookup table exceeds the number of entries, and this one isn't 0
+                #[expect(unsafe_code, reason = "Lookup entry validated in bounds at construction")]
+                let entry = unsafe { self.entries.get_unchecked(index_in_entries - 1) };
+                (&entry.0, &entry.1)
+            })
         }
 
         #[doc = include_str!("../doc_snippets/contains_key.md")]
@@ -957,17 +929,8 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            let index = key.index();
-            if index >= self.min && index <= self.max {
-                let index_in_lookup = index - self.min;
-
-                // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
-                #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
-                index_in_entries > 0
-            } else {
-                false
-            }
+            let index_in_entries = self.lookup(key.index());
+            index_in_entries > 0
         }
 
         #[inline]
@@ -975,16 +938,8 @@ macro_rules! sparse_scalar_lookup_primary_funcs {
         where
             Q: Comparable<K> + Scalar,
         {
-            let index = key.index();
-            if index >= self.min && index <= self.max {
-                let index_in_lookup = index - self.min;
-                // SAFETY: We are guaranteed that the index is valid because we checked it against min and max
-                #[expect(unsafe_code, reason = "Index validated against min..=max and lookup table length")]
-                let index_in_entries = crate::traits::cm_to_usize(unsafe { *self.lookup.get_unchecked(index_in_lookup) });
-                (index_in_entries > 0).then(|| index_in_entries - 1)
-            } else {
-                None
-            }
+            let index_in_entries = self.lookup(key.index());
+            (index_in_entries > 0).then(|| index_in_entries - 1)
         }
 
         get_disjoint_mut_funcs!("Scalar");

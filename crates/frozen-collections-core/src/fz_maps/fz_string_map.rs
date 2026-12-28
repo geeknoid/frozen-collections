@@ -1,19 +1,15 @@
 use crate::DefaultBuildHasher;
-use crate::analyzers::{
-    Effort, SliceKeyAnalysisResult, analyze_slice_keys, find_perfect_hash, find_unique_subslices, num_slots_for_random_hash_codes,
-};
-use crate::hashers::{BytesHasher, LeftRangeHasher, LengthHasher, RemixedHasher, RightRangeHasher, remix};
+use crate::hash_tables::{StringIndex, reorder};
 use crate::maps::decl_macros::{
-    debug_trait_funcs, index_trait_funcs, len_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
+    common_primary_funcs, debug_trait_funcs, get_disjoint_mut_funcs, index_trait_funcs, len_trait_funcs, map_iteration_trait_funcs,
+    map_query_trait_funcs, partial_eq_trait_funcs,
 };
-use crate::maps::{HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
-use crate::traits::{
-    CollectionMagnitude, Hasher, LargeCollection, Len, Map, MapExtras, MapIteration, MapQuery, MediumCollection, SmallCollection,
-};
+use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
+use crate::traits::{Len, Map, MapExtras, MapIteration, MapQuery};
 use crate::utils::DeduppedVec;
 use core::array;
 use core::fmt::{Debug, Formatter, Result};
-use core::hash::{BuildHasher, Hash};
+use core::hash::BuildHasher;
 use core::ops::Index;
 use equivalent::Equivalent;
 
@@ -33,70 +29,14 @@ use {
     serde::{Deserialize, Deserializer, Serialize, Serializer},
 };
 
-#[derive(Clone)]
-enum MapTypes<K, V, BH> {
-    BridgeSmall(HashMap<K, V, SmallCollection, RemixedHasher<BytesHasher<BH>>>),
-    LengthSmall(HashMap<K, V, SmallCollection, LengthHasher>),
-    LeftRangeSmall(HashMap<K, V, SmallCollection, RemixedHasher<LeftRangeHasher<BH>>>),
-    RightRangeSmall(HashMap<K, V, SmallCollection, RemixedHasher<RightRangeHasher<BH>>>),
-
-    BridgeMedium(HashMap<K, V, MediumCollection, BytesHasher<BH>>),
-    LengthMedium(HashMap<K, V, MediumCollection, LengthHasher>),
-    LeftRangeMedium(HashMap<K, V, MediumCollection, LeftRangeHasher<BH>>),
-    RightRangeMedium(HashMap<K, V, MediumCollection, RightRangeHasher<BH>>),
-
-    BridgeLarge(HashMap<K, V, LargeCollection, BytesHasher<BH>>),
-    LengthLarge(HashMap<K, V, LargeCollection, LengthHasher>),
-    LeftRangeLarge(HashMap<K, V, LargeCollection, LeftRangeHasher<BH>>),
-    RightRangeLarge(HashMap<K, V, LargeCollection, RightRangeHasher<BH>>),
-}
-
-macro_rules! match_map_types {
-    ($self:expr, $m:ident => $body:expr) => {
-        match $self {
-            MapTypes::BridgeSmall($m) => $body,
-            MapTypes::BridgeMedium($m) => $body,
-            MapTypes::BridgeLarge($m) => $body,
-            MapTypes::LengthSmall($m) => $body,
-            MapTypes::LengthMedium($m) => $body,
-            MapTypes::LengthLarge($m) => $body,
-            MapTypes::LeftRangeSmall($m) => $body,
-            MapTypes::LeftRangeMedium($m) => $body,
-            MapTypes::LeftRangeLarge($m) => $body,
-            MapTypes::RightRangeSmall($m) => $body,
-            MapTypes::RightRangeMedium($m) => $body,
-            MapTypes::RightRangeLarge($m) => $body,
-        }
-    };
-}
-
 /// A map optimized for fast read access with string keys.
 ///
 #[doc = include_str!("../doc_snippets/about.md")]
 #[doc = include_str!("../doc_snippets/hash_warning.md")]
 #[derive(Clone)]
 pub struct FzStringMap<K, V, BH = DefaultBuildHasher> {
-    map_impl: MapTypes<K, V, BH>,
-}
-
-#[derive(Clone, Copy)]
-enum Magnitude {
-    Small,
-    Medium,
-    Large,
-}
-
-/// With fewer keys than this, collisions are rare enough that looking for a perfect hash doesn't pay off.
-const MIN_PERFECT_HASH_KEYS: usize = 20;
-
-const fn magnitude_for_len(len: usize) -> Magnitude {
-    if len <= SmallCollection::MAX_CAPACITY {
-        Magnitude::Small
-    } else if len <= MediumCollection::MAX_CAPACITY {
-        Magnitude::Medium
-    } else {
-        Magnitude::Large
-    }
+    index: StringIndex<BH>,
+    entries: Box<[(K, V)]>,
 }
 
 /// Keeps the last entry for each key.
@@ -116,151 +56,6 @@ where
     DeduppedVec::using_hash(entries, |x| bh.hash_one(x.0.as_ref()), |x, y| x.0.as_ref() == y.0.as_ref())
 }
 
-fn make_map<K, V, BH>(entries: DeduppedVec<(K, V)>, analysis: SliceKeyAnalysisResult, bh: BH) -> MapTypes<K, V, BH>
-where
-    BH: BuildHasher + Clone,
-    K: AsRef<str> + Hash + Len,
-{
-    let (analysis, magnitude) = match (analysis, magnitude_for_len(entries.len())) {
-        (SliceKeyAnalysisResult::Length, magnitude) => (SliceKeyAnalysisResult::Length, magnitude),
-
-        // small maps spend extra effort to avoid collisions, which isn't worth it when there are few keys, so use a medium map instead
-        (analysis, Magnitude::Small) if entries.len() < MIN_PERFECT_HASH_KEYS => (analysis, Magnitude::Medium),
-
-        (analysis, Magnitude::Small) => (refine_small_analysis(&entries, analysis, &bh), Magnitude::Small),
-        (analysis, magnitude) => (analysis, magnitude),
-    };
-
-    let is_whole_key = analysis == SliceKeyAnalysisResult::General;
-    let map = make_map_with_magnitude(entries, analysis, magnitude, bh.clone());
-    // #[gamma::skip(logical.or_remove_left, tag = "equivalent", reason = "this just avoids creating the same map again")]
-    if is_whole_key || !match_map_types!(&map, m => m.has_clumps()) {
-        return map;
-    }
-
-    // Too many keys only differ in ways that the hasher ignores. Hashing whole keys is slower, but not nearly as slow as looking
-    // through many keys for each lookup.
-    let entries = match_map_types!(map, m => m.into_dedupped());
-    make_map_with_magnitude(entries, SliceKeyAnalysisResult::General, magnitude, bh)
-}
-
-fn make_map_with_magnitude<K, V, BH>(
-    entries: DeduppedVec<(K, V)>,
-    analysis: SliceKeyAnalysisResult,
-    magnitude: Magnitude,
-    bh: BH,
-) -> MapTypes<K, V, BH>
-where
-    BH: BuildHasher,
-    K: AsRef<str> + Hash + Len,
-{
-    match (analysis, magnitude) {
-        (SliceKeyAnalysisResult::General, Magnitude::Small) => MapTypes::BridgeSmall(make_small_map(entries, BytesHasher::new(bh))),
-        (SliceKeyAnalysisResult::General, Magnitude::Medium) => MapTypes::BridgeMedium(make_large_map(entries, BytesHasher::new(bh))),
-        (SliceKeyAnalysisResult::General, Magnitude::Large) => MapTypes::BridgeLarge(make_large_map(entries, BytesHasher::new(bh))),
-        (SliceKeyAnalysisResult::Length, Magnitude::Small) => {
-            MapTypes::LengthSmall(HashMap::from_dedupped(entries, LengthHasher).expect("failed to create hash map"))
-        }
-        (SliceKeyAnalysisResult::Length, Magnitude::Medium) => {
-            MapTypes::LengthMedium(HashMap::from_dedupped(entries, LengthHasher).expect("failed to create hash map"))
-        }
-        (SliceKeyAnalysisResult::Length, Magnitude::Large) => {
-            MapTypes::LengthLarge(HashMap::from_dedupped(entries, LengthHasher).expect("failed to create hash map"))
-        }
-        (SliceKeyAnalysisResult::LeftHandSubslice(range), Magnitude::Small) => {
-            MapTypes::LeftRangeSmall(make_small_map(entries, LeftRangeHasher::new(bh, range)))
-        }
-        (SliceKeyAnalysisResult::LeftHandSubslice(range), Magnitude::Medium) => {
-            MapTypes::LeftRangeMedium(make_large_map(entries, LeftRangeHasher::new(bh, range)))
-        }
-        (SliceKeyAnalysisResult::LeftHandSubslice(range), Magnitude::Large) => {
-            MapTypes::LeftRangeLarge(make_large_map(entries, LeftRangeHasher::new(bh, range)))
-        }
-        (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Small) => {
-            MapTypes::RightRangeSmall(make_small_map(entries, RightRangeHasher::new(bh, range)))
-        }
-        (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Medium) => {
-            MapTypes::RightRangeMedium(make_large_map(entries, RightRangeHasher::new(bh, range)))
-        }
-        (SliceKeyAnalysisResult::RightHandSubslice(range), Magnitude::Large) => {
-            MapTypes::RightRangeLarge(make_large_map(entries, RightRangeHasher::new(bh, range)))
-        }
-    }
-}
-
-/// Prefers subslices which are different for every key, since that makes it possible to avoid all collisions.
-fn refine_small_analysis<K, V, BH>(entries: &DeduppedVec<(K, V)>, analysis: SliceKeyAnalysisResult, bh: &BH) -> SliceKeyAnalysisResult
-where
-    BH: BuildHasher,
-    K: AsRef<str>,
-{
-    const MAX_WHOLE_KEY_LEN: usize = 64;
-
-    // #[gamma::skip(cond.always_false, tag = "equivalent", reason = "tolerating duplicates only makes it easier to find a subslice, so the analysis below would find nothing either")]
-    if analysis == SliceKeyAnalysisResult::General {
-        return analysis;
-    }
-
-    let keys: Vec<&[u8]> = entries.iter().map(|x| x.0.as_ref().as_bytes()).collect();
-    match find_unique_subslices(&keys, bh) {
-        // hashing whole keys is worth it to avoid collisions, unless the keys are long
-        SliceKeyAnalysisResult::General if keys.iter().any(|k| k.len() > MAX_WHOLE_KEY_LEN) => analysis,
-        unique => unique,
-    }
-}
-
-/// Creates a map using a hasher whose hash codes are supposed to be as good as random.
-fn make_large_map<K, V, CM, H>(entries: DeduppedVec<(K, V)>, hasher: H) -> HashMap<K, V, CM, H>
-where
-    CM: CollectionMagnitude,
-    H: Hasher<K>,
-{
-    let num_hash_slots = num_slots_for_random_hash_codes(entries.len());
-    let map = HashMap::from_dedupped_with_num_hash_slots(entries, hasher, num_hash_slots).expect("failed to create hash map");
-
-    // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "looking for the best size also works with good hash codes, it's just slower")]
-    if map.has_clumps() {
-        // the caller's hasher isn't as good as it should be, so look for the size which suits its hash codes best
-        map.with_best_size()
-    } else {
-        map
-    }
-}
-
-/// Creates a small hash map, trying to avoid any collisions.
-fn make_small_map<K, V, H>(entries: DeduppedVec<(K, V)>, hasher: H) -> HashMap<K, V, SmallCollection, RemixedHasher<H>>
-where
-    H: Hasher<K>,
-{
-    const FIRST_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-
-    let codes: Vec<u64> = entries.iter().map(|x| hasher.hash_one(&x.0)).collect();
-
-    let mut unique_codes = codes.clone();
-    // #[gamma::skip(iter.remove_sort, tag = "equivalent", reason = "without this, we would look for a perfect hash in vain before getting the same result")]
-    unique_codes.sort_unstable();
-    // #[gamma::skip(iter.remove_dedup, tag = "equivalent", reason = "without this, we would look for a perfect hash in vain before getting the same result")]
-    unique_codes.dedup();
-
-    // when some hash codes are the same, collisions can't be avoided so don't even try
-    // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "without this, we would look for a perfect hash in vain before getting the same result")]
-    // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "any seed works, this one is merely a good starting point")]
-    // #[gamma::skip(expr.increment, tag = "equivalent", reason = "any seed works, this one is merely a good starting point")]
-    let perfect = if unique_codes.len() == codes.len() {
-        find_perfect_hash(codes.len(), FIRST_SEED, Effort::RUNTIME, |seed, i| remix(codes[i], seed | 1))
-    } else {
-        None
-    };
-
-    // #[gamma::skip(fallback.map_or_to_default, tag = "equivalent", reason = "any odd multiplier gives correct results when there is no perfect hash")]
-    // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "any odd multiplier gives correct results when there is no perfect hash")]
-    // #[gamma::skip(expr.increment, tag = "equivalent", reason = "any odd multiplier gives correct results when there is no perfect hash")]
-    let multiplier = perfect.map_or(FIRST_SEED, |p| p.seed) | 1;
-
-    HashMap::from_dedupped_with_num_hash_slots(entries, RemixedHasher::new(hasher, multiplier), perfect.map(|p| p.num_hash_slots))
-        .expect("failed to create hash map")
-}
-
 impl<'a, V> FzStringMap<&'a str, V, DefaultBuildHasher> {
     /// Creates a frozen map.
     #[doc = include_str!("../doc_snippets/duplicate_keys.md")]
@@ -278,13 +73,7 @@ impl<'a, V, BH> FzStringMap<&'a str, V, BH> {
     where
         BH: BuildHasher + Clone + Send + Sync + 'static,
     {
-        let entries = remove_duplicates(entries);
-
-        let analysis = analyze_slice_keys(entries.iter().map(|x| x.0.as_bytes()), &bh);
-
-        Self {
-            map_impl: make_map(entries, analysis, bh),
-        }
+        Self::from_dedupped(remove_duplicates(entries), bh)
     }
 }
 
@@ -313,12 +102,7 @@ impl<V, BH> FzStringMap<Box<str>, V, BH> {
     where
         BH: BuildHasher + Clone + Send + Sync + 'static,
     {
-        let entries = remove_duplicates(entries);
-        let analysis = analyze_slice_keys(entries.iter().map(|x| x.0.as_bytes()), &bh);
-
-        Self {
-            map_impl: make_map(entries, analysis, bh),
-        }
+        Self::from_dedupped(remove_duplicates(entries), bh)
     }
 }
 
@@ -358,12 +142,7 @@ impl<V, BH> FzStringMap<CompactString, V, BH> {
     where
         BH: BuildHasher + Clone + Send + Sync + 'static,
     {
-        let entries = remove_duplicates(entries);
-        let analysis = analyze_slice_keys(entries.iter().map(|x| x.0.as_bytes()), &bh);
-
-        Self {
-            map_impl: make_map(entries, analysis, bh),
-        }
+        Self::from_dedupped(remove_duplicates(entries), bh)
     }
 }
 
@@ -375,7 +154,7 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         BH: BuildHasher,
         str: Equivalent<K>,
     {
-        match_map_types!(&self.map_impl, m => m.get(key.as_ref()))
+        self.find(key.as_ref(), |index| Some(&self.entry(index?).1))
     }
 
     #[doc = include_str!("../doc_snippets/get_mut.md")]
@@ -385,7 +164,7 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         BH: BuildHasher,
         str: Equivalent<K>,
     {
-        match_map_types!(&mut self.map_impl, m => m.get_mut(key.as_ref()))
+        self.find_index(key.as_ref()).map(|index| &mut self.entry_mut(index).1)
     }
 
     #[doc = include_str!("../doc_snippets/get_key_value.md")]
@@ -395,7 +174,10 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         BH: BuildHasher,
         str: Equivalent<K>,
     {
-        match_map_types!(&self.map_impl, m => m.get_key_value(key.as_ref()))
+        self.find(key.as_ref(), |index| {
+            let entry = self.entry(index?);
+            Some((&entry.0, &entry.1))
+        })
     }
 
     #[doc = include_str!("../doc_snippets/contains_key.md")]
@@ -406,7 +188,7 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         BH: BuildHasher,
         str: Equivalent<K>,
     {
-        match_map_types!(&self.map_impl, m => m.contains_key(key.as_ref()))
+        self.find(key.as_ref(), |index| index.is_some())
     }
 
     /// Returns a reference to the value corresponding to the raw UTF-8 byte slice key,
@@ -418,7 +200,7 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         K: AsRef<str>,
         BH: BuildHasher,
     {
-        match_map_types!(&self.map_impl, m => m.get_bytes(key.as_ref()))
+        self.find_bytes(key.as_ref(), |index| Some(&self.entry(index?).1))
     }
 
     /// Returns a mutable reference to the value corresponding to the raw UTF-8 byte slice key,
@@ -430,7 +212,8 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         K: AsRef<str>,
         BH: BuildHasher,
     {
-        match_map_types!(&mut self.map_impl, m => m.get_bytes_mut(key.as_ref()))
+        self.find_bytes(key.as_ref(), |index| index)
+            .map(|index| &mut self.entry_mut(index).1)
     }
 
     /// Returns the key-value pair corresponding to the raw UTF-8 byte slice key,
@@ -442,7 +225,10 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         K: AsRef<str>,
         BH: BuildHasher,
     {
-        match_map_types!(&self.map_impl, m => m.get_key_value_bytes(key.as_ref()))
+        self.find_bytes(key.as_ref(), |index| {
+            let entry = self.entry(index?);
+            Some((&entry.0, &entry.1))
+        })
     }
 
     /// Returns `true` if the map contains a value for the raw UTF-8 byte slice key,
@@ -454,7 +240,7 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         K: AsRef<str>,
         BH: BuildHasher,
     {
-        match_map_types!(&self.map_impl, m => m.contains_key_bytes(key.as_ref()))
+        self.find_bytes(key.as_ref(), |index| index.is_some())
     }
 
     #[doc = include_str!("../doc_snippets/get_disjoint_mut.md")]
@@ -465,7 +251,7 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         str: Equivalent<K>,
     {
         let keys: [&str; N] = array::from_fn(|i| keys[i].as_ref());
-        match_map_types!(&mut self.map_impl, m => m.get_disjoint_mut(keys))
+        get_disjoint_mut_funcs!(@safe_body, self, keys, &mut self.entries, .1);
     }
 
     #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]
@@ -473,77 +259,79 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         clippy::needless_pass_by_value,
         reason = "Accepts owned or borrowed AsRef<str> arrays ergonomically"
     )]
-    #[expect(unsafe_code, reason = "Delegates unsafe disjoint mutable lookup to inner map")]
+    #[expect(unsafe_code, reason = "Unsafe API for caller-guaranteed disjoint keys")]
     pub unsafe fn get_disjoint_unchecked_mut<const N: usize>(&mut self, keys: [impl AsRef<str>; N]) -> [Option<&mut V>; N]
     where
         BH: BuildHasher,
         str: Equivalent<K>,
     {
         let keys: [&str; N] = array::from_fn(|i| keys[i].as_ref());
-        // SAFETY: The caller must ensure that the keys are disjoint.
-        match_map_types!(&mut self.map_impl, m => unsafe { m.get_disjoint_unchecked_mut(keys) })
+        get_disjoint_mut_funcs!(@unsafe_body, self, keys, &mut self.entries, .1);
     }
 
-    #[doc = include_str!("../doc_snippets/len.md")]
+    fn from_dedupped(entries: DeduppedVec<(K, V)>, bh: BH) -> Self
+    where
+        BH: BuildHasher,
+        K: AsRef<str>,
+    {
+        let keys: Vec<&[u8]> = entries.iter().map(|x| x.0.as_ref().as_bytes()).collect();
+        let (index, order) = StringIndex::new(&keys, bh);
+        let entries = entries.into_vec();
+        Self {
+            index,
+            entries: match order {
+                Some(order) => reorder(entries, &order),
+                None => entries.into_boxed_slice(),
+            },
+        }
+    }
+
     #[inline]
-    #[must_use]
-    pub fn len(&self) -> usize {
-        match_map_types!(&self.map_impl, m => m.len())
+    fn find_index(&self, key: &str) -> Option<usize>
+    where
+        BH: BuildHasher,
+        str: Equivalent<K>,
+    {
+        self.find(key, |index| index)
     }
 
-    #[doc = include_str!("../doc_snippets/is_empty.md")]
+    /// Passes the index of the given key to a function.
     #[inline]
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        match_map_types!(&self.map_impl, m => m.is_empty())
+    fn find<R>(&self, key: &str, func: impl FnOnce(Option<usize>) -> R) -> R
+    where
+        BH: BuildHasher,
+        str: Equivalent<K>,
+    {
+        self.index.find(key.as_bytes(), |index| key.equivalent(&self.entry(index).0), func)
     }
 
-    #[doc = include_str!("../doc_snippets/iter.md")]
-    #[must_use]
-    pub fn iter(&self) -> Iter<'_, K, V> {
-        match_map_types!(&self.map_impl, m => m.iter())
+    /// Passes the index of the given key to a function.
+    #[inline]
+    fn find_bytes<R>(&self, key: &[u8], func: impl FnOnce(Option<usize>) -> R) -> R
+    where
+        K: AsRef<str>,
+        BH: BuildHasher,
+    {
+        self.index.find(key, |index| key == self.entry(index).0.as_ref().as_bytes(), func)
     }
 
-    #[doc = include_str!("../doc_snippets/iter_mut.md")]
-    #[must_use]
-    pub fn iter_mut(&mut self) -> IterMut<'_, K, V> {
-        match_map_types!(&mut self.map_impl, m => m.iter_mut())
+    /// Returns the entry at an index which comes from `self.index`.
+    #[inline]
+    #[expect(unsafe_code, reason = "Pre-validated entry index")]
+    fn entry(&self, index: usize) -> &(K, V) {
+        // SAFETY: The index was created for these very entries, so it only knows about valid indices.
+        unsafe { self.entries.get_unchecked(index) }
     }
 
-    #[must_use]
-    fn into_iter(self) -> IntoIter<K, V> {
-        match_map_types!(self.map_impl, m => m.into_iter())
+    /// Returns the entry at an index which comes from `self.index`.
+    #[inline]
+    #[expect(unsafe_code, reason = "Pre-validated entry index")]
+    fn entry_mut(&mut self, index: usize) -> &mut (K, V) {
+        // SAFETY: The index was created for these very entries, so it only knows about valid indices.
+        unsafe { self.entries.get_unchecked_mut(index) }
     }
 
-    #[doc = include_str!("../doc_snippets/keys.md")]
-    #[must_use]
-    pub fn keys(&self) -> Keys<'_, K, V> {
-        match_map_types!(&self.map_impl, m => m.keys())
-    }
-
-    #[doc = include_str!("../doc_snippets/into_keys.md")]
-    #[must_use]
-    pub fn into_keys(self) -> IntoKeys<K, V> {
-        match_map_types!(self.map_impl, m => m.into_keys())
-    }
-
-    #[doc = include_str!("../doc_snippets/values.md")]
-    #[must_use]
-    pub fn values(&self) -> Values<'_, K, V> {
-        match_map_types!(&self.map_impl, m => m.values())
-    }
-
-    #[doc = include_str!("../doc_snippets/values_mut.md")]
-    #[must_use]
-    pub fn values_mut(&mut self) -> ValuesMut<'_, K, V> {
-        match_map_types!(&mut self.map_impl, m => m.values_mut())
-    }
-
-    #[doc = include_str!("../doc_snippets/into_values.md")]
-    #[must_use]
-    pub fn into_values(self) -> IntoValues<K, V> {
-        match_map_types!(self.map_impl, m => m.into_values())
-    }
+    common_primary_funcs!(non_const_len, entries);
 }
 
 impl<V, BH> Default for FzStringMap<Box<str>, V, BH>
@@ -552,7 +340,8 @@ where
 {
     fn default() -> Self {
         Self {
-            map_impl: MapTypes::BridgeMedium(HashMap::default()),
+            index: StringIndex::default(),
+            entries: Box::default(),
         }
     }
 }
@@ -563,7 +352,8 @@ where
 {
     fn default() -> Self {
         Self {
-            map_impl: MapTypes::BridgeMedium(HashMap::default()),
+            index: StringIndex::default(),
+            entries: Box::default(),
         }
     }
 }
@@ -575,7 +365,8 @@ where
 {
     fn default() -> Self {
         Self {
-            map_impl: MapTypes::BridgeMedium(HashMap::default()),
+            index: StringIndex::default(),
+            entries: Box::default(),
         }
     }
 }
@@ -898,229 +689,50 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::vec;
-    use foldhash::fast::FixedState;
+    use alloc::{format, vec};
+
+    #[cfg(not(feature = "std"))]
+    use alloc::string::String;
 
     #[test]
-    fn magnitude_for_len_tiers() {
-        assert!(matches!(magnitude_for_len(0), Magnitude::Small));
-        assert!(matches!(magnitude_for_len(SmallCollection::MAX_CAPACITY), Magnitude::Small));
-        assert!(matches!(magnitude_for_len(SmallCollection::MAX_CAPACITY + 1), Magnitude::Medium));
-        assert!(matches!(magnitude_for_len(MediumCollection::MAX_CAPACITY), Magnitude::Medium));
-        assert!(matches!(magnitude_for_len(MediumCollection::MAX_CAPACITY + 1), Magnitude::Large));
-    }
+    fn finds_all_kinds_of_keys() {
+        let dashes = "-".repeat(30);
+        let makers: [&dyn Fn(usize) -> String; 3] = [
+            &|i| format!("{i}"),
+            &|i| format!("{dashes}{i:04}"),
+            // hashed whole
+            &|i| format!("{}{dashes}{i:04}{dashes}{}", i % 2, i % 3),
+        ];
 
-    #[test]
-    fn make_map_all_analysis_and_magnitude_variants() {
-        let magnitudes = [Magnitude::Small, Magnitude::Medium, Magnitude::Large];
-        for magnitude in magnitudes {
-            for analysis in [
-                SliceKeyAnalysisResult::General,
-                SliceKeyAnalysisResult::Length,
-                SliceKeyAnalysisResult::LeftHandSubslice(0..1),
-                SliceKeyAnalysisResult::RightHandSubslice(0..1),
-            ] {
-                let entries = DeduppedVec::using_cmp(vec![("alpha", 1_i32), ("beta", 2_i32)], |x, y| x.0.cmp(y.0));
-                let map = FzStringMap {
-                    map_impl: make_map_with_magnitude(entries, analysis, magnitude, DefaultBuildHasher::default()),
-                };
-                assert_eq!(map.get("alpha"), Some(&1));
-                assert_eq!(map.get("beta"), Some(&2));
-                assert_eq!(map.get("gamma"), None);
+        let len = if cfg!(miri) { 20 } else { 500 };
+        for make in makers {
+            let mut map = FzStringMap::new((0..len).map(|i| (make(i), i)).collect());
+            assert_eq!(map.len(), len);
+            for i in 0..len * 2 {
+                let key = make(i);
+                let mut value = (i < len).then_some(i);
+                let entry = value.as_ref().map(|value| (key.clone().into_boxed_str(), *value));
+                let entry = entry.as_ref().map(|x| (&x.0, &x.1));
+                assert_eq!(map.get(&key), value.as_ref());
+                assert_eq!(map.get_bytes(&key), value.as_ref());
+                assert_eq!(map.get_key_value(&key), entry);
+                assert_eq!(map.get_key_value_bytes(&key), entry);
+                assert_eq!(map.contains_key(&key), value.is_some());
+                assert_eq!(map.contains_key_bytes(&key), value.is_some());
+                assert_eq!(map.get_mut(&key), value.as_mut());
+                assert_eq!(map.get_bytes_mut(&key), value.as_mut());
             }
-        }
-    }
 
-    #[test]
-    fn length_hashing_ignores_custom_len() {
-        #[derive(PartialEq, Eq, Hash)]
-        struct CharCounted(&'static str);
-
-        impl AsRef<str> for CharCounted {
-            fn as_ref(&self) -> &str {
-                self.0
-            }
-        }
-
-        impl Len for CharCounted {
-            fn len(&self) -> usize {
-                self.0.chars().count()
-            }
-        }
-
-        impl Equivalent<CharCounted> for str {
-            fn equivalent(&self, key: &CharCounted) -> bool {
-                self == key.0
-            }
-        }
-
-        // 1, 2, and 4 bytes, but all a single character
-        let keys = ["a", "é", "🦀"];
-        assert!(keys.iter().all(|k| CharCounted(k).len() == 1));
-
-        let entries = DeduppedVec::using_cmp(keys.iter().map(|k| (CharCounted(k), k.len())).collect(), |x, y| x.0.0.cmp(y.0.0));
-        let map = FzStringMap {
-            map_impl: make_map_with_magnitude(
-                entries,
-                SliceKeyAnalysisResult::Length,
-                Magnitude::Small,
-                DefaultBuildHasher::default(),
-            ),
-        };
-
-        for key in keys {
-            assert_eq!(map.get(key), Some(&key.len()));
-            assert_eq!(map.get_bytes(key), Some(&key.len()));
-        }
-    }
-
-    /// Describes the implementation used by a map, and whether it has any collisions.
-    fn implementation<V, BH>(map: &FzStringMap<Box<str>, V, BH>) -> (&'static str, bool) {
-        match &map.map_impl {
-            MapTypes::BridgeSmall(m) => ("whole small", m.has_collisions()),
-            MapTypes::LeftRangeSmall(m) => ("left small", m.has_collisions()),
-            MapTypes::RightRangeSmall(m) => ("right small", m.has_collisions()),
-            MapTypes::LengthSmall(m) => ("length small", m.has_collisions()),
-            MapTypes::LeftRangeMedium(m) => ("left medium", m.has_collisions()),
-            _ => ("other", false),
-        }
-    }
-
-    fn check_implementation(expected: (&str, bool), keys: &[String]) {
-        // the outcome shouldn't depend on getting lucky with the seed
-        for seed in 0..20 {
-            let entries = keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
-            let map = FzStringMap::with_hasher(entries, FixedState::with_seed(seed));
-            assert_eq!(implementation(&map), expected, "{} keys, seed {seed}", keys.len());
-
-            for (i, key) in keys.iter().enumerate() {
-                assert_eq!(map.get(key), Some(&i));
-                assert_eq!(map.get_bytes(key), Some(&i));
-                assert_eq!(map.get(format!("{key}!")), None);
-                assert_eq!(map.get(format!("!{key}")), None);
-            }
+            let keys = [make(3), make(len), make(5)];
+            assert_eq!(map.get_disjoint_mut(keys), [Some(&mut 3), None, Some(&mut 5)]);
         }
     }
 
     #[test]
-    fn small_maps_avoid_collisions() {
-        let nums: &[usize] = if cfg!(miri) { &[20] } else { &[20, 40, 80] };
-        for &num in nums {
-            let left: Vec<String> = (0..num).map(|i| format!("{:03}{}", i * 7, "x".repeat(i % 3 + 2))).collect();
-            check_implementation(("left small", false), &left);
-
-            let right: Vec<String> = (0..num).map(|i| format!("{}{:03}.txt", "x".repeat(i % 3 + 2), i * 7)).collect();
-            check_implementation(("right small", false), &right);
-
-            // every byte matters
-            let whole: Vec<String> = (0..num).map(|i| format!("{i:02x}")).collect();
-            check_implementation(("whole small", false), &whole);
-        }
-
-        // lengths are already as good as it gets
-        let lengths: Vec<String> = (1..30).map(|len| "a".repeat(len)).collect();
-        check_implementation(("length small", false), &lengths);
-    }
-
-    #[test]
-    fn only_some_sizes_avoid_collisions() {
-        let make = |num: usize| {
-            let entries = (0..num).map(|i| (format!("{i:03}-key"), i)).collect();
-            implementation(&FzStringMap::with_hasher(entries, FixedState::with_seed(1))).0
-        };
-
-        assert_eq!(make(19), "left medium");
-        assert_eq!(make(20), "left small");
-        assert_eq!(make(255), "left small");
-        assert_eq!(make(256), "left medium");
-
-        let entries = (0..19).map(|i| (format!("{i:02x}"), i)).collect();
-        assert_eq!(implementation(&FzStringMap::new(entries)).0, "other");
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "slow, and other tests cover the same lookups")]
-    fn small_maps_only_hash_short_keys_whole() {
-        // the first byte is enough for all but the last two keys, whose other difference is too far away to hash them together
-        let make = |padding: usize| -> Vec<String> {
-            let gap = "-".repeat(padding);
-            (0..40u8)
-                .map(|i| format!("{}{gap}{}{gap}", char::from(b'A' + i.min(38)), i % 2))
-                .collect()
-        };
-
-        assert_eq!(make(31)[0].len(), 64);
-        check_implementation(("whole small", false), &make(31));
-
-        // here we live with a collision instead
-        check_implementation(("left small", true), &make(32));
-
-        // a single long key makes the difference
-        let mut keys = make(31);
-        keys.push(format!("z{}", "-".repeat(64)));
-        check_implementation(("left small", true), &keys);
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "slow, and other tests cover the same lookups")]
-    fn falls_back_to_hashing_whole_keys() {
-        // 4% of the keys start the same, which is few enough that the analysis picks these characters
-        let shared_start = |num: usize| -> Vec<String> {
-            (0..num)
-                .map(|i| {
-                    if i % 25 == 0 {
-                        format!("same-{i:04x}")
-                    } else {
-                        format!("{i:04x}-same")
-                    }
-                })
-                .collect()
-        };
-        let varied_lengths = |num: usize| -> Vec<String> { (0..num).map(|i| format!("{i:04x}{}", "-".repeat(i % 30))).collect() };
-
-        for num in [1000, 10_200, 65_536] {
-            for keys in [shared_start(num), varied_lengths(num)] {
-                let map = FzStringMap::with_hasher(keys.iter().enumerate().map(|(i, k)| (k, i)).collect(), FixedState::with_seed(1));
-                assert!(!match_map_types!(&map.map_impl, m => m.has_clumps()), "{num} keys like {}", keys[1]);
-                assert_eq!(map.len(), num);
-                for (i, key) in keys.iter().enumerate() {
-                    assert_eq!(map.get(key), Some(&i));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn looks_for_a_suitable_size_with_poor_hashers() {
-        /// Turns digits into multiples of 4.
-        #[derive(Clone, Default)]
-        struct DigitsHasher(u64);
-
-        impl BuildHasher for DigitsHasher {
-            type Hasher = Self;
-
-            fn build_hasher(&self) -> Self {
-                self.clone()
-            }
-        }
-
-        impl core::hash::Hasher for DigitsHasher {
-            fn finish(&self) -> u64 {
-                self.0 * 4
-            }
-
-            fn write(&mut self, bytes: &[u8]) {
-                self.0 = bytes.iter().fold(self.0, |number, digit| number * 10 + u64::from(digit - b'0'));
-            }
-
-            fn write_usize(&mut self, _len: usize) {}
-        }
-
-        let entries = (0..1000).map(|i| (format!("{i:05}"), i)).collect();
-        let map = FzStringMap::with_hasher(entries, DigitsHasher::default());
-        assert!(!match_map_types!(&map.map_impl, m => m.has_clumps()));
-        for i in 0..1000 {
-            assert_eq!(map.get(format!("{i:05}").as_str()), Some(&i));
-        }
+    fn keeps_the_last_duplicate() {
+        let map = FzStringMap::new(vec![("a", 1), ("b", 2), ("a", 3)]);
+        assert_eq!(map.len(), 2);
+        assert_eq!(map.get("a"), Some(&3));
+        assert_eq!(map.get("b"), Some(&2));
     }
 }

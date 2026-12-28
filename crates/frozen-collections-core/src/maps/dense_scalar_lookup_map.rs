@@ -28,7 +28,6 @@ use {
 #[derive(Clone)]
 pub struct DenseScalarLookupMap<K, V> {
     min: usize,
-    max: usize,
     entries: Box<[(K, V)]>,
 }
 
@@ -54,7 +53,6 @@ impl<K, V> DenseScalarLookupMap<K, V> {
         if max.checked_sub(min) == Some(entries.len() - 1) {
             Ok(Self {
                 min,
-                max,
                 entries: entries.into_boxed_slice(),
             })
         } else {
@@ -80,7 +78,6 @@ impl<K, V> DenseScalarLookupMap<K, V> {
         );
         Self {
             min,
-            max,
             entries: entries.into_boxed_slice(),
         }
     }
@@ -92,10 +89,8 @@ impl<K, V> DenseScalarLookupMap<K, V> {
 impl<K, V> Default for DenseScalarLookupMap<K, V> {
     fn default() -> Self {
         Self {
-            // min > max indicates an empty map
-            // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "any min > max makes index >= self.min && index <= self.max always false for all usize values")]
-            min: 1,
-            max: 0,
+            // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "The lowest index does not matter without any entries")]
+            min: 0,
             entries: Box::new([]),
         }
     }

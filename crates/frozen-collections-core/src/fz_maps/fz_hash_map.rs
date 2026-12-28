@@ -6,7 +6,7 @@ use crate::maps::decl_macros::{
 };
 use crate::maps::{HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, PerfectHashMap, Values, ValuesMut};
 use crate::traits::{LargeCollection, Len, Map, MapExtras, MapIteration, MapQuery};
-use crate::utils::DeduppedVec;
+use crate::utils::{DeduppedVec, out_of_line};
 use core::fmt::{Debug, Formatter, Result};
 use core::hash::{BuildHasher, Hash};
 use core::ops::Index;
@@ -27,9 +27,9 @@ use {
 
 #[derive(Clone)]
 enum MapTypes<K, V, BH> {
-    Perfect(PerfectHashMap<K, V, LargeCollection, BridgeHasher<BH>>),
+    Perfect(PerfectHashMap<K, V, true, BridgeHasher<BH>>),
 
-    /// Used when the hash codes don't allow for perfect hashing.
+    /// Used when the hash codes aren't as good as they should be.
     Hash(HashMap<K, V, LargeCollection, BridgeHasher<BH>>),
 }
 
@@ -52,12 +52,6 @@ macro_rules! dispatch_lookup {
             MapTypes::Hash($m) => out_of_line(move || $body),
         }
     };
-}
-
-#[cold]
-#[inline(never)]
-fn out_of_line<R>(func: impl FnOnce() -> R) -> R {
-    func()
 }
 
 /// A map optimized for fast read access with hashable keys.
@@ -97,7 +91,6 @@ where
     /// Creates a frozen map which uses the given hash builder to hash keys.
     #[doc = include_str!("../doc_snippets/duplicate_keys.md")]
     #[must_use]
-    #[expect(clippy::missing_panics_doc, reason = "Only panics with more than u32::MAX entries")]
     pub fn with_hasher(entries: Vec<(K, V)>, bh: BH) -> Self
     where
         K: Eq + Hash,
@@ -105,10 +98,17 @@ where
         let entries = DeduppedVec::using_hash(entries, |x| bh.hash_one(&x.0), |x, y| x.0 == y.0);
 
         Self {
-            map_impl: match PerfectHashMap::from_dedupped(entries, BridgeHasher::new(bh)) {
-                Ok(map) => MapTypes::Perfect(map),
-                Err((entries, hasher)) => MapTypes::Hash(HashMap::from_dedupped(entries, hasher).expect("failed to create hash map")),
-            },
+            map_impl: Self::make_map(entries, BridgeHasher::new(bh)),
+        }
+    }
+
+    fn make_map(entries: DeduppedVec<(K, V)>, hasher: BridgeHasher<BH>) -> MapTypes<K, V, BH>
+    where
+        K: Hash,
+    {
+        match PerfectHashMap::from_dedupped(entries, hasher) {
+            Ok(map) => MapTypes::Perfect(map),
+            Err((entries, hasher)) => MapTypes::Hash(HashMap::from_dedupped(entries, hasher).expect("failed to create hash map")),
         }
     }
 
@@ -479,10 +479,10 @@ mod hashing_tests {
         }
     }
 
-    fn check<BH: BuildHasher + Clone>(bh: &BH, expect_perfect: bool) {
+    fn check<BH: BuildHasher + Clone>(bh: &BH, expect_flat: bool) {
         for len in [13, 20, 300] {
             let mut map = FzHashMap::with_hasher((0..len).map(|i| (i, i + 1)).collect(), bh.clone());
-            assert_eq!(matches!(map.map_impl, MapTypes::Perfect(_)), expect_perfect);
+            assert_eq!(matches!(map.map_impl, MapTypes::Perfect(_)), expect_flat);
             assert_eq!(map.len(), len);
             assert!(!map.is_empty());
 
@@ -521,7 +521,7 @@ mod hashing_tests {
     }
 
     #[test]
-    fn uses_perfect_hashing_for_good_hash_codes() {
+    fn uses_a_flat_table_for_good_hash_codes() {
         check(&FixedState::with_seed(1), true);
     }
 

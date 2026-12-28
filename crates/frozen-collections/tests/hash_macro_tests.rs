@@ -480,3 +480,30 @@ fn hash_string() {
         "13"
     );
 }
+
+#[test]
+fn small_collections_tolerate_duplicates() {
+    let person = |name, age| Person { name, age };
+    let (a, b, c) = (person("A", 1), person("B", 2), person("C", 3));
+
+    macro_rules! check {
+        ($($map:expr, $set:expr;)*) => {
+            $(
+                let map = $map;
+                assert_eq!(map.len(), 2);
+                assert_eq!(map.get(&a), Some(&3));
+                assert_eq!(map.get(&b), Some(&2));
+                assert_eq!(map.get(&c), None);
+
+                let set = $set;
+                assert_eq!(set.len(), 2);
+                assert!(set.contains(&a) && set.contains(&b) && !set.contains(&c));
+            )*
+        };
+    }
+
+    check!(
+        fz_hash_map!({ a: 1, b: 2, a: 3 }), fz_hash_set!({ a, b, a });
+        fz_ordered_map!({ a: 1, b: 2, a: 3 }), fz_ordered_set!({ a, b, a });
+    );
+}

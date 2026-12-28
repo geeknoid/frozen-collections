@@ -1,883 +1,520 @@
-//! Generates benchmark code.
+//! Generates the lookup benchmarks which `scripts/perf_report.rs` turns into `BENCHMARKS.md`.
 
 #![expect(clippy::unwrap_used, reason = "panicking on failure is standard in build scripts")]
 
-use rand::RngExt;
-use rand_chacha::ChaChaRng;
-use rand_chacha::rand_core::SeedableRng;
-use std::env;
-use std::fs::File;
-use std::io::{BufWriter, Write};
+use core::fmt::Write;
 use std::path::Path;
+use std::{env, fs};
 
-const SIZES: [usize; 4] = [3, 16, 256, 1000];
+/// The standard hash map's table is about half full with 1,000 entries, and nearly full with 1,750.
+const SIZES: [usize; 6] = [10, 100, 1_000, 1_750, 10_000, 100_000];
 
-fn create_bench_file(name: &str) -> BufWriter<File> {
-    let out_dir = env::var_os("OUT_DIR").unwrap();
-    let dest_path = Path::new(&out_dir).join(format!("{name}.rs"));
-    BufWriter::new(File::create(dest_path).unwrap())
+/// Percentages of lookups which find their key.
+const HITS: [usize; 3] = [100, 50, 0];
+
+const HTTP_METHODS: &[&str] = &["GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH"];
+
+const OTHER_METHODS: &[&str] = &[
+    "COPY",
+    "LOCK",
+    "MKCOL",
+    "MOVE",
+    "PROPFIND",
+    "PROPPATCH",
+    "SEARCH",
+    "UNLOCK",
+    "PURGE",
+];
+
+const HTTP_HEADERS: &[&str] = &[
+    "accept",
+    "accept-charset",
+    "accept-encoding",
+    "accept-language",
+    "accept-ranges",
+    "access-control-allow-credentials",
+    "access-control-allow-headers",
+    "access-control-allow-methods",
+    "access-control-allow-origin",
+    "access-control-expose-headers",
+    "access-control-max-age",
+    "access-control-request-headers",
+    "access-control-request-method",
+    "age",
+    "allow",
+    "authorization",
+    "cache-control",
+    "connection",
+    "content-disposition",
+    "content-encoding",
+    "content-language",
+    "content-length",
+    "content-location",
+    "content-range",
+    "content-security-policy",
+    "content-type",
+    "cookie",
+    "date",
+    "etag",
+    "expect",
+    "expires",
+    "forwarded",
+    "from",
+    "host",
+    "if-match",
+    "if-modified-since",
+    "if-none-match",
+    "if-range",
+    "if-unmodified-since",
+    "last-modified",
+    "link",
+    "location",
+    "max-forwards",
+    "origin",
+    "pragma",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "range",
+    "referer",
+    "retry-after",
+    "server",
+    "set-cookie",
+    "strict-transport-security",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "user-agent",
+    "vary",
+    "via",
+    "www-authenticate",
+];
+
+const OTHER_HEADERS: &[&str] = &[
+    "alt-svc",
+    "cdn-cache-control",
+    "clear-site-data",
+    "content-md5",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "dnt",
+    "downlink",
+    "early-data",
+    "expect-ct",
+    "keep-alive",
+    "nel",
+    "permissions-policy",
+    "priority",
+    "referrer-policy",
+    "save-data",
+    "sec-fetch-dest",
+    "sec-fetch-mode",
+    "sec-fetch-site",
+    "server-timing",
+    "traceparent",
+    "tracestate",
+    "x-content-type-options",
+    "x-correlation-id",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-frame-options",
+    "x-real-ip",
+    "x-request-id",
+];
+
+const RUST_KEYWORDS: &[&str] = &[
+    "Self", "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do", "dyn", "else", "enum",
+    "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override",
+    "priv", "pub", "ref", "return", "self", "static", "struct", "super", "trait", "true", "try", "type", "typeof", "unsafe", "unsized",
+    "use", "virtual", "where", "while", "yield",
+];
+
+const IDENTIFIERS: &[&str] = &[
+    "a", "args", "buf", "build", "cache", "config", "count", "data", "entries", "error", "file", "find", "from", "i", "id", "index",
+    "input", "into", "items", "iter", "key", "keys", "len", "line", "map", "message", "name", "new", "next", "node", "offset", "output",
+    "parse", "path", "push", "request", "result", "s", "size", "start", "state", "status", "string", "text", "total", "unwrap", "user",
+    "value", "vec", "write",
+];
+
+/// The ISO 3166-1 alpha-2 codes.
+const COUNTRY_CODES: &str = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW \
+    BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF \
+    GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ \
+    LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU \
+    NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD \
+    TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW";
+
+const STATUS_CODES: &[i32] = &[
+    100, 101, 102, 103, 200, 201, 202, 203, 204, 205, 206, 207, 208, 226, 300, 301, 302, 303, 304, 305, 307, 308, 400, 401, 402, 403, 404,
+    405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 421, 422, 423, 424, 425, 426, 428, 429, 431, 451, 500, 501, 502, 503,
+    504, 505, 506, 507, 508, 510, 511,
+];
+
+/// One column of a table.
+struct Column {
+    group: String,
+    label: &'static str,
+
+    /// Rust code which defines `fn setup_<id>(size: usize, hit_percent: usize)`.
+    setup: String,
+
+    /// The type which that function returns.
+    state: String,
+
+    /// Generic parameters needed by that type.
+    generics: &'static str,
+
+    /// Rust code which performs the lookups, given `state`.
+    run: String,
+
+    sizes: Vec<usize>,
+    hits: &'static [usize],
 }
 
-fn emit_scalar_suite(name: &str, upper: &str, literal_producer: impl Fn(&mut BufWriter<File>, usize)) {
-    let mut file = create_bench_file(name);
+/// Writes a benchmark for every column, which Criterion and Callgrind run in the same way.
+fn emit(file: &str, columns: &[Column]) {
+    let mut out = String::new();
+    let mut ids = Vec::new();
+    let mut registrations = String::new();
 
-    writeln!(file, "mod {name} {{").unwrap();
-    writeln!(file, "    #![allow(clippy::allow_attributes, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::unreadable_literal, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::items_after_statements, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::explicit_auto_deref, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(unused_results, reason = \"Generated code\")]").unwrap();
-    writeln!(
-        file,
-        "    use super::{{BenchmarkId, Criterion, FzScalarSet, SetQuery, black_box, fz_scalar_set}};"
-    )
-    .unwrap();
-    writeln!(file).unwrap();
-    writeln!(file, "    pub(super) const GROUP: &str = \"{name}\";").unwrap();
-    writeln!(file).unwrap();
-    emit_shuffle_helper(&mut file);
-
-    for size in SIZES {
-        writeln!(file, "    pub(super) fn setup_frozen_{size}() -> (impl SetQuery<i32>, Vec<i32>) {{").unwrap();
-        writeln!(file, "        let frozen = fz_scalar_set!({{").unwrap();
-        literal_producer(&mut file, size);
-        writeln!(file, "        }});").unwrap();
-        writeln!(file, "        let mut probe = Vec::with_capacity({size} * 2);").unwrap();
-        writeln!(file, "        for i in &frozen {{").unwrap();
-        writeln!(file, "            probe.push(*i);").unwrap();
-        writeln!(file, "            probe.push((*i).wrapping_neg().wrapping_sub(1));").unwrap();
-        writeln!(file, "        }}").unwrap();
-        writeln!(file, "        shuffle_probe(&mut probe);").unwrap();
-        writeln!(file, "        (frozen, probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(file, "    fn input_{size}() -> (Vec<i32>, Vec<i32>) {{").unwrap();
-        writeln!(file, "        let frozen = fz_scalar_set!({{").unwrap();
-        literal_producer(&mut file, size);
-        writeln!(file, "        }});").unwrap();
-        writeln!(file, "        let input: Vec<i32> = frozen.into_iter().collect();").unwrap();
-        writeln!(file, "        let mut probe = Vec::with_capacity(input.len() * 2);").unwrap();
-        writeln!(file, "        for i in &input {{").unwrap();
-        writeln!(file, "            probe.push(*i);").unwrap();
-        writeln!(file, "            probe.push((*i).wrapping_neg().wrapping_sub(1));").unwrap();
-        writeln!(file, "        }}").unwrap();
-        writeln!(file, "        shuffle_probe(&mut probe);").unwrap();
-        writeln!(file, "        (input, probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(
-            file,
-            "    pub(super) fn setup_classic_{size}() -> (std::collections::HashSet<i32, std::hash::RandomState>, Vec<i32>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(
-            file,
-            "        (std::collections::HashSet::<_, std::hash::RandomState>::from_iter(input), probe)"
-        )
-        .unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(
-            file,
-            "    pub(super) fn setup_foldhash_{size}() -> (std::collections::HashSet<i32, foldhash::fast::RandomState>, Vec<i32>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(
-            file,
-            "        (std::collections::HashSet::<_, foldhash::fast::RandomState>::from_iter(input), probe)"
-        )
-        .unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(file, "    pub(super) fn setup_fz_set_{size}() -> (FzScalarSet<i32>, Vec<i32>) {{").unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(file, "        (FzScalarSet::new(input), probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-    }
-
-    writeln!(file, "    pub(super) fn register_criterion(c: &mut Criterion) {{").unwrap();
-    writeln!(file, "        let mut group = c.benchmark_group(GROUP);").unwrap();
-    for size in SIZES {
-        for (setup, label) in [
-            ("setup_classic", "HashSet(classic)"),
-            ("setup_foldhash", "HashSet(foldhash)"),
-            ("setup_fz_set", "FzScalarSet"),
-            ("setup_frozen", "fz_scalar_set"),
-        ] {
-            writeln!(file, "        {{").unwrap();
-            writeln!(file, "            let (s, probe) = {setup}_{size}();").unwrap();
-            writeln!(
-                file,
-                "            group.bench_function(BenchmarkId::new(\"{label}\", \"s{size}\"), |b| {{"
-            )
-            .unwrap();
-            writeln!(file, "                b.iter(|| {{").unwrap();
-            writeln!(file, "                    for key in &probe {{").unwrap();
-            writeln!(
-                file,
-                "                        _ = black_box(black_box(&s).contains(black_box(key)));"
-            )
-            .unwrap();
-            writeln!(file, "                    }}").unwrap();
-            writeln!(file, "                }});").unwrap();
-            writeln!(file, "            }});").unwrap();
-            writeln!(file, "        }}").unwrap();
-        }
-    }
-    writeln!(file, "        group.finish();").unwrap();
-    writeln!(file, "    }}").unwrap();
-    writeln!(file, "}}").unwrap();
-    writeln!(file).unwrap();
-
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_CLASSIC"),
-        &format!("{name}::GROUP"),
-        "HashSet(classic)",
-        &format!("{name}_classic"),
-        &format!("{name}::setup_classic"),
-        "(std::collections::HashSet<i32, std::hash::RandomState>, Vec<i32>)",
-        "",
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FOLDHASH"),
-        &format!("{name}::GROUP"),
-        "HashSet(foldhash)",
-        &format!("{name}_foldhash"),
-        &format!("{name}::setup_foldhash"),
-        "(std::collections::HashSet<i32, foldhash::fast::RandomState>, Vec<i32>)",
-        "",
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FZ_SET"),
-        &format!("{name}::GROUP"),
-        "FzScalarSet",
-        &format!("{name}_fz_set"),
-        &format!("{name}::setup_fz_set"),
-        "(FzScalarSet<i32>, Vec<i32>)",
-        "",
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FZ_MACRO"),
-        &format!("{name}::GROUP"),
-        "fz_scalar_set",
-        &format!("{name}_fz_macro"),
-        &format!("{name}::setup_frozen"),
-        "(S, Vec<i32>)",
-        "<S: SetQuery<i32>>",
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    file.flush().unwrap();
-}
-
-fn emit_string_suite(name: &str, upper: &str, literal_producer: impl Fn(&mut BufWriter<File>, usize)) {
-    let mut file = create_bench_file(name);
-
-    writeln!(file, "mod {name} {{").unwrap();
-    writeln!(file, "    #![allow(clippy::allow_attributes, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::unreadable_literal, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::items_after_statements, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::explicit_auto_deref, reason = \"Generated code\")]").unwrap();
-    writeln!(
-        file,
-        "    #![allow(clippy::redundant_closure_for_method_calls, reason = \"Generated code\")]"
-    )
-    .unwrap();
-    writeln!(file, "    #![allow(unused_results, reason = \"Generated code\")]").unwrap();
-    writeln!(
-        file,
-        "    use super::{{Add, BenchmarkId, Criterion, FzStringSet, SetQuery, black_box, fz_string_set}};"
-    )
-    .unwrap();
-    writeln!(file).unwrap();
-    writeln!(file, "    pub(super) const GROUP: &str = \"{name}\";").unwrap();
-    writeln!(file).unwrap();
-    emit_shuffle_helper(&mut file);
-
-    for size in SIZES {
-        writeln!(
-            file,
-            "    pub(super) fn setup_frozen_{size}() -> (impl SetQuery<str>, Vec<String>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let frozen = fz_string_set!({{").unwrap();
-        literal_producer(&mut file, size);
-        writeln!(file, "        }});").unwrap();
-        writeln!(file, "        let mut probe = Vec::with_capacity({size} * 2);").unwrap();
-        writeln!(file, "        for s in &frozen {{").unwrap();
-        writeln!(file, "            probe.push((*s).to_string());").unwrap();
-        writeln!(file, "            probe.push((*s).to_string().add(\"Hello\"));").unwrap();
-        writeln!(file, "        }}").unwrap();
-        writeln!(file, "        shuffle_probe(&mut probe);").unwrap();
-        writeln!(file, "        (frozen, probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(file, "    fn input_{size}() -> (Vec<&'static str>, Vec<String>) {{").unwrap();
-        writeln!(file, "        let frozen = fz_string_set!({{").unwrap();
-        literal_producer(&mut file, size);
-        writeln!(file, "        }});").unwrap();
-        writeln!(file, "        let input: Vec<&'static str> = frozen.into_iter().collect();").unwrap();
-        writeln!(file, "        let mut probe = Vec::with_capacity(input.len() * 2);").unwrap();
-        writeln!(file, "        for s in &input {{").unwrap();
-        writeln!(file, "            probe.push((*s).to_string());").unwrap();
-        writeln!(file, "            probe.push((*s).to_string().add(\"Hello\"));").unwrap();
-        writeln!(file, "        }}").unwrap();
-        writeln!(file, "        shuffle_probe(&mut probe);").unwrap();
-        writeln!(file, "        (input, probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(
-            file,
-            "    pub(super) fn setup_classic_{size}() -> (std::collections::HashSet<&'static str, std::hash::RandomState>, Vec<String>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(
-            file,
-            "        (std::collections::HashSet::<_, std::hash::RandomState>::from_iter(input), probe)"
-        )
-        .unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(
-            file,
-            "    pub(super) fn setup_foldhash_{size}() -> (std::collections::HashSet<&'static str, foldhash::fast::RandomState>, Vec<String>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(
-            file,
-            "        (std::collections::HashSet::<_, foldhash::fast::RandomState>::from_iter(input), probe)"
-        )
-        .unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(
-            file,
-            "    pub(super) fn setup_fz_set_{size}() -> (FzStringSet<Box<str>>, Vec<String>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(file, "        (FzStringSet::new(input), probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-    }
-
-    writeln!(file, "    pub(super) fn register_criterion(c: &mut Criterion) {{").unwrap();
-    writeln!(file, "        let mut group = c.benchmark_group(GROUP);").unwrap();
-    for size in SIZES {
-        for (setup, label) in [
-            ("setup_classic", "HashSet(classic)"),
-            ("setup_foldhash", "HashSet(foldhash)"),
-            ("setup_fz_set", "FzStringSet"),
-            ("setup_frozen", "fz_string_set"),
-        ] {
-            writeln!(file, "        {{").unwrap();
-            writeln!(file, "            let (s, probe) = {setup}_{size}();").unwrap();
-            writeln!(
-                file,
-                "            group.bench_function(BenchmarkId::new(\"{label}\", \"s{size}\"), |b| {{"
-            )
-            .unwrap();
-            writeln!(file, "                b.iter(|| {{").unwrap();
-            writeln!(file, "                    for key in &probe {{").unwrap();
-            writeln!(
-                file,
-                "                        _ = black_box(black_box(&s).contains(black_box(key.as_str())));"
-            )
-            .unwrap();
-            writeln!(file, "                    }}").unwrap();
-            writeln!(file, "                }});").unwrap();
-            writeln!(file, "            }});").unwrap();
-            writeln!(file, "        }}").unwrap();
-        }
-    }
-    writeln!(file, "        group.finish();").unwrap();
-    writeln!(file, "    }}").unwrap();
-    writeln!(file, "}}").unwrap();
-    writeln!(file).unwrap();
-
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_CLASSIC"),
-        &format!("{name}::GROUP"),
-        "HashSet(classic)",
-        &format!("{name}_classic"),
-        &format!("{name}::setup_classic"),
-        "(std::collections::HashSet<&'static str, std::hash::RandomState>, Vec<String>)",
-        "",
-        "black_box(black_box(&s).contains(black_box(key.as_str())))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FOLDHASH"),
-        &format!("{name}::GROUP"),
-        "HashSet(foldhash)",
-        &format!("{name}_foldhash"),
-        &format!("{name}::setup_foldhash"),
-        "(std::collections::HashSet<&'static str, foldhash::fast::RandomState>, Vec<String>)",
-        "",
-        "black_box(black_box(&s).contains(black_box(key.as_str())))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FZ_SET"),
-        &format!("{name}::GROUP"),
-        "FzStringSet",
-        &format!("{name}_fz_set"),
-        &format!("{name}::setup_fz_set"),
-        "(FzStringSet<Box<str>>, Vec<String>)",
-        "",
-        "black_box(black_box(&s).contains(black_box(key.as_str())))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FZ_MACRO"),
-        &format!("{name}::GROUP"),
-        "fz_string_set",
-        &format!("{name}_fz_macro"),
-        &format!("{name}::setup_frozen"),
-        "(S, Vec<String>)",
-        "<S: SetQuery<str>>",
-        "black_box(black_box(&s).contains(black_box(key.as_str())))",
-    );
-    file.flush().unwrap();
-}
-
-fn emit_hashed_suite(name: &str, upper: &str, literal_producer: impl Fn(&mut BufWriter<File>, usize)) {
-    let mut file = create_bench_file(name);
-
-    writeln!(file, "mod {name} {{").unwrap();
-    writeln!(file, "    #![allow(clippy::allow_attributes, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::unreadable_literal, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::items_after_statements, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::explicit_auto_deref, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(unused_results, reason = \"Generated code\")]").unwrap();
-    writeln!(
-        file,
-        "    use super::{{BenchmarkId, Criterion, FzHashSet, Hash, SetQuery, black_box, fz_hash_set}};"
-    )
-    .unwrap();
-    writeln!(file).unwrap();
-    writeln!(file, "    pub(super) const GROUP: &str = \"{name}\";").unwrap();
-    writeln!(file).unwrap();
-    writeln!(file, "    #[derive(Clone, Debug, Eq, Hash, PartialEq)]").unwrap();
-    writeln!(file, "    pub(super) struct Record {{").unwrap();
-    writeln!(file, "        name: String,").unwrap();
-    writeln!(file, "        age: i32,").unwrap();
-    writeln!(file, "    }}").unwrap();
-    writeln!(file).unwrap();
-    emit_shuffle_helper(&mut file);
-
-    for size in SIZES {
-        writeln!(
-            file,
-            "    pub(super) fn setup_frozen_{size}() -> (impl SetQuery<Record>, Vec<Record>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let frozen = fz_hash_set!({{").unwrap();
-        literal_producer(&mut file, size);
-        writeln!(file, "        }});").unwrap();
-        writeln!(file, "        let mut probe = Vec::with_capacity({size} * 2);").unwrap();
-        writeln!(file, "        for i in &frozen {{").unwrap();
-        writeln!(file, "            probe.push(Record {{ name: i.name.clone(), age: i.age }});").unwrap();
-        writeln!(
-            file,
-            "            probe.push(Record {{ name: i.name.clone(), age: i.age.wrapping_neg().wrapping_sub(1) }});"
-        )
-        .unwrap();
-        writeln!(file, "        }}").unwrap();
-        writeln!(file, "        shuffle_probe(&mut probe);").unwrap();
-        writeln!(file, "        (frozen, probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(file, "    fn input_{size}() -> (Vec<Record>, Vec<Record>) {{").unwrap();
-        writeln!(file, "        let frozen = fz_hash_set!({{").unwrap();
-        literal_producer(&mut file, size);
-        writeln!(file, "        }});").unwrap();
-        writeln!(file, "        let input: Vec<Record> = frozen.into_iter().collect();").unwrap();
-        writeln!(file, "        let mut probe = Vec::with_capacity(input.len() * 2);").unwrap();
-        writeln!(file, "        for i in &input {{").unwrap();
-        writeln!(file, "            probe.push(Record {{ name: i.name.clone(), age: i.age }});").unwrap();
-        writeln!(
-            file,
-            "            probe.push(Record {{ name: i.name.clone(), age: i.age.wrapping_neg().wrapping_sub(1) }});"
-        )
-        .unwrap();
-        writeln!(file, "        }}").unwrap();
-        writeln!(file, "        shuffle_probe(&mut probe);").unwrap();
-        writeln!(file, "        (input, probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(
-            file,
-            "    pub(super) fn setup_classic_{size}() -> (std::collections::HashSet<Record, std::hash::RandomState>, Vec<Record>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(
-            file,
-            "        (std::collections::HashSet::<_, std::hash::RandomState>::from_iter(input), probe)"
-        )
-        .unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(
-            file,
-            "    pub(super) fn setup_foldhash_{size}() -> (std::collections::HashSet<Record, foldhash::fast::RandomState>, Vec<Record>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(
-            file,
-            "        (std::collections::HashSet::<_, foldhash::fast::RandomState>::from_iter(input), probe)"
-        )
-        .unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(
-            file,
-            "    pub(super) fn setup_fz_set_{size}() -> (FzHashSet<Record>, Vec<Record>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(file, "        (FzHashSet::new(input), probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-    }
-
-    writeln!(file, "    pub(super) fn register_criterion(c: &mut Criterion) {{").unwrap();
-    writeln!(file, "        let mut group = c.benchmark_group(GROUP);").unwrap();
-    for size in SIZES {
-        for (setup, label) in [
-            ("setup_classic", "HashSet(classic)"),
-            ("setup_foldhash", "HashSet(foldhash)"),
-            ("setup_fz_set", "FzHashSet"),
-            ("setup_frozen", "fz_hash_set"),
-        ] {
-            writeln!(file, "        {{").unwrap();
-            writeln!(file, "            let (s, probe) = {setup}_{size}();").unwrap();
-            writeln!(
-                file,
-                "            group.bench_function(BenchmarkId::new(\"{label}\", \"s{size}\"), |b| {{"
-            )
-            .unwrap();
-            writeln!(file, "                b.iter(|| {{").unwrap();
-            writeln!(file, "                    for key in &probe {{").unwrap();
-            writeln!(
-                file,
-                "                        _ = black_box(black_box(&s).contains(black_box(key)));"
-            )
-            .unwrap();
-            writeln!(file, "                    }}").unwrap();
-            writeln!(file, "                }});").unwrap();
-            writeln!(file, "            }});").unwrap();
-            writeln!(file, "        }}").unwrap();
-        }
-    }
-    writeln!(file, "        group.finish();").unwrap();
-    writeln!(file, "    }}").unwrap();
-    writeln!(file, "}}").unwrap();
-    writeln!(file).unwrap();
-
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_CLASSIC"),
-        &format!("{name}::GROUP"),
-        "HashSet(classic)",
-        &format!("{name}_classic"),
-        &format!("{name}::setup_classic"),
-        &format!("(std::collections::HashSet<{name}::Record, std::hash::RandomState>, Vec<{name}::Record>)"),
-        "",
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FOLDHASH"),
-        &format!("{name}::GROUP"),
-        "HashSet(foldhash)",
-        &format!("{name}_foldhash"),
-        &format!("{name}::setup_foldhash"),
-        &format!("(std::collections::HashSet<{name}::Record, foldhash::fast::RandomState>, Vec<{name}::Record>)"),
-        "",
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FZ_SET"),
-        &format!("{name}::GROUP"),
-        "FzHashSet",
-        &format!("{name}_fz_set"),
-        &format!("{name}::setup_fz_set"),
-        &format!("(FzHashSet<{name}::Record>, Vec<{name}::Record>)"),
-        "",
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FZ_MACRO"),
-        &format!("{name}::GROUP"),
-        "fz_hash_set",
-        &format!("{name}_fz_macro"),
-        &format!("{name}::setup_frozen"),
-        &format!("(S, Vec<{name}::Record>)"),
-        &format!("<S: SetQuery<{name}::Record>>"),
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    file.flush().unwrap();
-}
-
-fn emit_ordered_suite(name: &str, upper: &str, literal_producer: impl Fn(&mut BufWriter<File>, usize)) {
-    let mut file = create_bench_file(name);
-
-    writeln!(file, "mod {name} {{").unwrap();
-    writeln!(file, "    #![allow(clippy::allow_attributes, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::unreadable_literal, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::items_after_statements, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(clippy::explicit_auto_deref, reason = \"Generated code\")]").unwrap();
-    writeln!(file, "    #![allow(unused_results, reason = \"Generated code\")]").unwrap();
-    writeln!(
-        file,
-        "    use super::{{BenchmarkId, Criterion, FzOrderedSet, SetQuery, black_box, fz_ordered_set}};"
-    )
-    .unwrap();
-    writeln!(file).unwrap();
-    writeln!(file, "    pub(super) const GROUP: &str = \"{name}\";").unwrap();
-    writeln!(file).unwrap();
-    writeln!(file, "    #[derive(Clone, Debug, Eq, Ord, PartialOrd, PartialEq)]").unwrap();
-    writeln!(file, "    pub(super) struct Record {{").unwrap();
-    writeln!(file, "        name: String,").unwrap();
-    writeln!(file, "        age: i32,").unwrap();
-    writeln!(file, "    }}").unwrap();
-    writeln!(file).unwrap();
-    emit_shuffle_helper(&mut file);
-
-    for size in SIZES {
-        writeln!(
-            file,
-            "    pub(super) fn setup_frozen_{size}() -> (impl SetQuery<Record>, Vec<Record>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let frozen = fz_ordered_set!({{").unwrap();
-        literal_producer(&mut file, size);
-        writeln!(file, "        }});").unwrap();
-        writeln!(file, "        let mut probe = Vec::with_capacity({size} * 2);").unwrap();
-        writeln!(file, "        for i in &frozen {{").unwrap();
-        writeln!(file, "            probe.push(Record {{ name: i.name.clone(), age: i.age }});").unwrap();
-        writeln!(
-            file,
-            "            probe.push(Record {{ name: i.name.clone(), age: i.age.wrapping_neg().wrapping_sub(1) }});"
-        )
-        .unwrap();
-        writeln!(file, "        }}").unwrap();
-        writeln!(file, "        shuffle_probe(&mut probe);").unwrap();
-        writeln!(file, "        (frozen, probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(file, "    fn input_{size}() -> (Vec<Record>, Vec<Record>) {{").unwrap();
-        writeln!(file, "        let frozen = fz_ordered_set!({{").unwrap();
-        literal_producer(&mut file, size);
-        writeln!(file, "        }});").unwrap();
-        writeln!(file, "        let input: Vec<Record> = frozen.into_iter().collect();").unwrap();
-        writeln!(file, "        let mut probe = Vec::with_capacity(input.len() * 2);").unwrap();
-        writeln!(file, "        for i in &input {{").unwrap();
-        writeln!(file, "            probe.push(Record {{ name: i.name.clone(), age: i.age }});").unwrap();
-        writeln!(
-            file,
-            "            probe.push(Record {{ name: i.name.clone(), age: i.age.wrapping_neg().wrapping_sub(1) }});"
-        )
-        .unwrap();
-        writeln!(file, "        }}").unwrap();
-        writeln!(file, "        shuffle_probe(&mut probe);").unwrap();
-        writeln!(file, "        (input, probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(
-            file,
-            "    pub(super) fn setup_btree_{size}() -> (std::collections::BTreeSet<Record>, Vec<Record>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(file, "        (std::collections::BTreeSet::<_>::from_iter(input), probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-
-        writeln!(
-            file,
-            "    pub(super) fn setup_fz_set_{size}() -> (FzOrderedSet<Record>, Vec<Record>) {{"
-        )
-        .unwrap();
-        writeln!(file, "        let (input, probe) = input_{size}();").unwrap();
-        writeln!(file, "        (FzOrderedSet::new(input), probe)").unwrap();
-        writeln!(file, "    }}").unwrap();
-        writeln!(file).unwrap();
-    }
-
-    writeln!(file, "    pub(super) fn register_criterion(c: &mut Criterion) {{").unwrap();
-    writeln!(file, "        let mut group = c.benchmark_group(GROUP);").unwrap();
-    for size in SIZES {
-        for (setup, label) in [
-            ("setup_btree", "BTreeSet"),
-            ("setup_fz_set", "FzOrderedSet"),
-            ("setup_frozen", "fz_ordered_set"),
-        ] {
-            writeln!(file, "        {{").unwrap();
-            writeln!(file, "            let (s, probe) = {setup}_{size}();").unwrap();
-            writeln!(
-                file,
-                "            group.bench_function(BenchmarkId::new(\"{label}\", \"s{size}\"), |b| {{"
-            )
-            .unwrap();
-            writeln!(file, "                b.iter(|| {{").unwrap();
-            writeln!(file, "                    for key in &probe {{").unwrap();
-            writeln!(
-                file,
-                "                        _ = black_box(black_box(&s).contains(black_box(key)));"
-            )
-            .unwrap();
-            writeln!(file, "                    }}").unwrap();
-            writeln!(file, "                }});").unwrap();
-            writeln!(file, "            }});").unwrap();
-            writeln!(file, "        }}").unwrap();
-        }
-    }
-    writeln!(file, "        group.finish();").unwrap();
-    writeln!(file, "    }}").unwrap();
-    writeln!(file, "}}").unwrap();
-    writeln!(file).unwrap();
-
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_BTREE"),
-        &format!("{name}::GROUP"),
-        "BTreeSet",
-        &format!("{name}_btree"),
-        &format!("{name}::setup_btree"),
-        &format!("(std::collections::BTreeSet<{name}::Record>, Vec<{name}::Record>)"),
-        "",
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FZ_SET"),
-        &format!("{name}::GROUP"),
-        "FzOrderedSet",
-        &format!("{name}_fz_set"),
-        &format!("{name}::setup_fz_set"),
-        &format!("(FzOrderedSet<{name}::Record>, Vec<{name}::Record>)"),
-        "",
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    emit_metabench_fn(
-        &mut file,
-        &format!("{upper}_FZ_MACRO"),
-        &format!("{name}::GROUP"),
-        "fz_ordered_set",
-        &format!("{name}_fz_macro"),
-        &format!("{name}::setup_frozen"),
-        &format!("(S, Vec<{name}::Record>)"),
-        &format!("<S: SetQuery<{name}::Record>>"),
-        "black_box(black_box(&s).contains(black_box(key)))",
-    );
-    file.flush().unwrap();
-}
-
-fn emit_shuffle_helper(file: &mut BufWriter<File>) {
-    writeln!(file, "    fn shuffle_probe<T>(slice: &mut [T]) {{").unwrap();
-    writeln!(file, "        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;").unwrap();
-    writeln!(file, "        for i in (1..slice.len()).rev() {{").unwrap();
-    writeln!(file, "            state ^= state << 13;").unwrap();
-    writeln!(file, "            state ^= state >> 7;").unwrap();
-    writeln!(file, "            state ^= state << 17;").unwrap();
-    writeln!(
-        file,
-        "            #[expect(clippy::cast_possible_truncation, reason = \"Benchmark shuffle index\")]"
-    )
-    .unwrap();
-    writeln!(file, "            let j = (state as usize) % (i + 1);").unwrap();
-    writeln!(file, "            slice.swap(i, j);").unwrap();
-    writeln!(file, "        }}").unwrap();
-    writeln!(file, "    }}").unwrap();
-    writeln!(file).unwrap();
-}
-
-#[expect(clippy::too_many_arguments, reason = "build script code generator helper")]
-fn emit_metabench_fn(
-    file: &mut BufWriter<File>,
-    identity: &str,
-    group: &str,
-    label: &str,
-    fn_name: &str,
-    setup_prefix: &str,
-    state_ty: &str,
-    generics: &str,
-    contains_expr: &str,
-) {
-    writeln!(file, "#[metabench::benchmark({identity}, {group}, \"{label}\")]").unwrap();
-    for size in SIZES {
-        writeln!(file, "#[bench::s{size}(setup = {setup_prefix}_{size})]").unwrap();
-    }
-    writeln!(file, "fn {fn_name}{generics}(state: {state_ty}) -> {state_ty} {{").unwrap();
-    writeln!(file, "    let (s, probe) = state;").unwrap();
-    writeln!(file, "    for key in &probe {{").unwrap();
-    writeln!(file, "        _ = {contains_expr};").unwrap();
-    writeln!(file, "    }}").unwrap();
-    writeln!(file, "    (s, probe)").unwrap();
-    writeln!(file, "}}").unwrap();
-    writeln!(file).unwrap();
-}
-
-fn emit_dense_scalar_benchmark() {
-    fn dense_producer(file: &mut BufWriter<File>, size: usize) {
-        for i in 0..size {
-            writeln!(file, "            {i},").unwrap();
-        }
-    }
-
-    emit_scalar_suite("dense_scalar", "DENSE_SCALAR", dense_producer);
-}
-
-fn emit_sparse_scalar_benchmark() {
-    fn sparse_producer(file: &mut BufWriter<File>, size: usize) {
-        for i in 0..size {
-            let x = i * 2;
-            writeln!(file, "            {x},").unwrap();
-        }
-    }
-
-    emit_scalar_suite("sparse_scalar", "SPARSE_SCALAR", sparse_producer);
-}
-
-fn emit_random_scalar_benchmark() {
-    fn random_producer(file: &mut BufWriter<File>, size: usize) {
-        let mut rng = ChaChaRng::seed_from_u64(0x1234_5678);
-
-        for _ in 0..size {
-            let x: i32 = rng.random();
-            writeln!(file, "            {x},").unwrap();
-        }
-    }
-
-    emit_scalar_suite("random_scalar", "RANDOM_SCALAR", random_producer);
-}
-
-fn emit_prefixed_string_benchmark() {
-    fn prefixed_producer(file: &mut BufWriter<File>, size: usize) {
-        let mut rng = ChaChaRng::seed_from_u64(0x1234_5678);
-
-        for _ in 0..size {
-            let len: u32 = rng.random();
-            let len = (len % 10) + 5;
-            let mut s = String::new();
-            for _ in 0..len {
-                let x: u8 = rng.random();
-                let x = (x % 26) + 97;
-                s.push(x as char);
+    for (i, column) in columns.iter().enumerate() {
+        let Column {
+            group,
+            label,
+            setup,
+            state,
+            generics,
+            run,
+            sizes,
+            hits,
+        } = column;
+        let id = format!("{group}_{i}");
+        let name = id.to_uppercase();
+        writeln!(out, "{}", setup.replace("SETUP", &format!("setup_{id}"))).unwrap();
+        writeln!(out, "#[metabench::benchmark({name}, \"{group}\", \"{label}\")]").unwrap();
+        for size in sizes {
+            for hit in *hits {
+                writeln!(out, "#[bench::n{size}_hit{hit}(args = ({size}, {hit}), setup = setup_{id})]").unwrap();
             }
-
-            writeln!(file, "            \"Color-{s}\",").unwrap();
         }
+        writeln!(out, "fn {id}{generics}(state: {state}) -> {state} {{\n    {run};\n    state\n}}\n").unwrap();
+        writeln!(
+            registrations,
+            "    let mut group = configure(c, \"{group}\");
+    for size in {sizes:?} {{
+        for hits in {hits:?} {{
+            let _ = group.bench_function(BenchmarkId::new(\"{label}\", format!(\"n{{size}}_hit{{hits}}\")), |b| {{
+                let state = setup_{id}(size, hits);
+                b.iter(|| {run});
+            }});
+        }}
+    }}
+    group.finish();"
+        )
+        .unwrap();
+        ids.push(name);
     }
 
-    emit_string_suite("prefixed_string", "PREFIXED_STRING", prefixed_producer);
+    writeln!(out, "fn criterion_benchmarks(c: &mut Criterion) {{\n{registrations}}}\n").unwrap();
+    writeln!(
+        out,
+        "metabench::main!(criterion = criterion_benchmarks, benchmarks = [{}]);",
+        ids.join(", ")
+    )
+    .unwrap();
+
+    fs::write(Path::new(&env::var_os("OUT_DIR").unwrap()).join(file), out).unwrap();
 }
 
-fn emit_random_string_benchmark() {
-    fn random_producer(file: &mut BufWriter<File>, size: usize) {
-        let mut rng = ChaChaRng::seed_from_u64(0x1234_5678);
+/// A kind of keys, along with the maps which support them.
+struct Keys {
+    /// The type of the keys that are looked up.
+    ty: &'static str,
 
-        for _ in 0..size {
-            let len: u32 = rng.random();
-            let len = (len % 10) + 5;
-            let mut s = String::new();
-            for _ in 0..len {
-                let x: u8 = rng.random();
-                let x = (x % 26) + 97;
-                s.push(x as char);
-            }
+    /// Rust code which looks up `k` in `m`.
+    get: &'static str,
 
-            writeln!(file, "            \"{s}\",").unwrap();
-        }
-    }
-
-    emit_string_suite("random_string", "RANDOM_STRING", random_producer);
+    /// Name, type, and construction of every map, given `entries`. The first one is left out of the table for dependent lookups.
+    maps: &'static [(&'static str, &'static str, &'static str)],
 }
 
-fn emit_hashed_benchmark() {
-    fn hashed_producer(file: &mut BufWriter<File>, size: usize) {
-        let mut rng = ChaChaRng::seed_from_u64(0x1234_5678);
+const INTEGERS: Keys = Keys {
+    ty: "i32",
+    get: "|m, k| m.get(k)",
+    maps: &[
+        ("HashMap", "HashMap<i32, u64, RandomState>", "entries.into_iter().collect()"),
+        ("HashMap + foldhash", "HashMap<i32, u64, FixedState>", "fold_map(entries)"),
+        ("FzScalarMap", "FzScalarMap<i32, u64>", "FzScalarMap::new(entries)"),
+    ],
+};
 
-        for _ in 0..size {
-            let len: u32 = rng.random();
-            let len = (len % 10) + 5;
-            let mut s = String::new();
-            for _ in 0..len {
-                let x: u8 = rng.random();
-                let x = (x % 26) + 97;
-                s.push(x as char);
-            }
+const STRINGS: Keys = Keys {
+    ty: "String",
+    get: "|m, k| m.get(k.as_str())",
+    maps: &[
+        ("HashMap", "HashMap<Box<str>, u64, RandomState>", "boxed(entries).collect()"),
+        (
+            "HashMap + foldhash",
+            "HashMap<Box<str>, u64, FixedState>",
+            "fold_map(boxed(entries))",
+        ),
+        (
+            "FzStringMap",
+            "FzStringMap<Box<str>, u64, FixedState>",
+            "FzStringMap::with_hasher(entries, HASHER)",
+        ),
+    ],
+};
 
-            let age: i32 = rng.random();
-            writeln!(file, "            Record {{ name: \"{s}\".to_string(), age: {age} }},").unwrap();
+const RECORDS: Keys = Keys {
+    ty: "Record",
+    get: "|m, k| m.get(k)",
+    maps: &[
+        ("HashMap", "HashMap<Record, u64, RandomState>", "entries.into_iter().collect()"),
+        ("HashMap + foldhash", "HashMap<Record, u64, FixedState>", "fold_map(entries)"),
+        (
+            "FzHashMap",
+            "FzHashMap<Record, u64, FixedState>",
+            "FzHashMap::with_hasher(entries, HASHER)",
+        ),
+    ],
+};
+
+const ORDERED_RECORDS: Keys = Keys {
+    ty: "Record",
+    get: "|m, k| m.get(k)",
+    maps: &[
+        ("BTreeMap", "BTreeMap<Record, u64>", "entries.into_iter().collect()"),
+        ("FzOrderedMap", "FzOrderedMap<Record, u64>", "FzOrderedMap::new(entries)"),
+    ],
+};
+
+fn runtime_columns() -> Vec<Column> {
+    let mut columns = Vec::new();
+
+    // the second name is that of a function which makes the keys
+    for (group, make, keys) in [
+        ("consecutive_integers", "consecutive_integers", INTEGERS),
+        ("even_integers", "even_integers", INTEGERS),
+        ("random_integers", "random_integers", INTEGERS),
+        ("words", "words", STRINGS),
+        ("identifiers", "identifiers", STRINGS),
+        ("records", "records", RECORDS),
+        ("ordered_records", "records", ORDERED_RECORDS),
+    ] {
+        let Keys { ty, get, maps } = keys;
+        for (label, map, build) in maps {
+            columns.push(Column {
+                group: group.to_string(),
+                label,
+                setup: format!(
+                    "fn SETUP(size: usize, hit_percent: usize) -> ({map}, Vec<{ty}>) {{
+    let (present, missing) = {make}(size);
+    let probes = make_probes(&present, &missing, hit_percent);
+    let entries: Vec<_> = present.into_iter().zip(0..).collect();
+    ({build}, probes)
+}}
+"
+                ),
+                state: format!("({map}, Vec<{ty}>)"),
+                generics: "",
+                run: format!("look_up(&state.0, &state.1, {get})"),
+                sizes: SIZES.to_vec(),
+                hits: &HITS,
+            });
         }
     }
 
-    emit_hashed_suite("hashed", "HASHED", hashed_producer);
+    for (group, make, keys) in [
+        ("dependent_integers", "random_integers", INTEGERS),
+        ("dependent_words", "words", STRINGS),
+        ("dependent_records", "records", RECORDS),
+    ] {
+        let Keys { ty, get, maps } = keys;
+        for (label, map, build) in &maps[1..] {
+            columns.push(Column {
+                group: group.to_string(),
+                label,
+                setup: format!(
+                    "fn SETUP(size: usize, _: usize) -> ({map}, (Vec<{ty}>, Vec<u64>)) {{
+    let (keys, _) = {make}(size);
+    let entries: Vec<_> = keys.iter().cloned().zip(0..).collect();
+    ({build}, (keys, make_steps(size)))
+}}
+"
+                ),
+                state: format!("({map}, (Vec<{ty}>, Vec<u64>))"),
+                generics: "",
+                run: format!("follow(&state.0, &state.1, {get})"),
+                sizes: SIZES.to_vec(),
+                hits: &HITS[..1],
+            });
+        }
+    }
+
+    columns
 }
 
-fn emit_ordered_benchmark() {
-    fn ordered_producer(file: &mut BufWriter<File>, size: usize) {
-        let mut rng = ChaChaRng::seed_from_u64(0x1234_5678);
+/// Keys which are known at compile time, as Rust code.
+struct Literals {
+    group: &'static str,
+    keys: Keys,
 
-        for _ in 0..size {
-            let len: u32 = rng.random();
-            let len = (len % 10) + 5;
-            let mut s = String::new();
-            for _ in 0..len {
-                let x: u8 = rng.random();
-                let x = (x % 26) + 97;
-                s.push(x as char);
-            }
+    /// The type of the keys in the maps.
+    stored: &'static str,
 
-            let age: i32 = rng.random();
-            writeln!(file, "            Record {{ name: \"{s}\".to_string(), age: {age} }},").unwrap();
+    /// The type of the keys as the generated map's `get` accepts them.
+    query: &'static str,
+
+    present: Vec<String>,
+    missing: Vec<String>,
+
+    /// The macro which creates the frozen map.
+    name: &'static str,
+}
+
+fn macro_columns() -> Vec<Column> {
+    let quoted = |keys: &[&str]| keys.iter().map(|key| format!("{key:?}")).collect::<Vec<_>>();
+    let strings = |group, present: &[&str], missing: &[&str]| Literals {
+        group,
+        keys: STRINGS,
+        stored: "&'static str",
+        query: "str",
+        present: quoted(present),
+        missing: quoted(missing),
+        name: "fz_string_map",
+    };
+    let records = |group, keys, name| Literals {
+        group,
+        keys,
+        stored: "Record",
+        query: "Record",
+        present: ["alice\", 31", "bob\", 45", "charlotte\", 27"]
+            .map(|x| format!("record(\"{x})"))
+            .to_vec(),
+        missing: ["dave\", 31", "eve\", 45", "alice\", 32"]
+            .map(|x| format!("record(\"{x})"))
+            .to_vec(),
+        name,
+    };
+
+    let countries: Vec<_> = COUNTRY_CODES.split_whitespace().collect();
+    let other_codes: Vec<_> = (b'A'..=b'Z')
+        .flat_map(|a| (b'A'..=b'Z').map(move |b| format!("{}{}", char::from(a), char::from(b))))
+        .filter(|code| !countries.contains(&code.as_str()))
+        .collect();
+    let other_codes: Vec<_> = other_codes.iter().map(String::as_str).collect();
+
+    let tables = [
+        strings("http_methods", HTTP_METHODS, OTHER_METHODS),
+        strings("rust_keywords", RUST_KEYWORDS, IDENTIFIERS),
+        strings("http_headers", HTTP_HEADERS, OTHER_HEADERS),
+        strings("country_codes", &countries, &other_codes),
+        Literals {
+            group: "http_status_codes",
+            keys: INTEGERS,
+            stored: "i32",
+            query: "i32",
+            present: STATUS_CODES.iter().map(ToString::to_string).collect(),
+            missing: (100..600).filter(|x| !STATUS_CODES.contains(x)).map(|x| x.to_string()).collect(),
+            name: "fz_scalar_map",
+        },
+        records("three_records", RECORDS, "fz_hash_map"),
+        records("three_ordered_records", ORDERED_RECORDS, "fz_ordered_map"),
+    ];
+
+    let mut columns = Vec::new();
+    for table in tables {
+        let Literals {
+            group,
+            keys: Keys { ty, get, maps },
+            stored,
+            query,
+            present,
+            missing,
+            name,
+        } = table;
+
+        // the probes own their keys
+        let owned = |keys: &[String]| {
+            let suffix = if ty == "String" { ".to_string()" } else { "" };
+            keys.iter().map(|key| format!("{key}{suffix}")).collect::<Vec<_>>().join(", ")
+        };
+        let probes = format!("make_probes(&[{}], &[{}], hit_percent)", owned(&present), owned(&missing));
+        let entries = |separator, end| {
+            let entries = present.iter().zip(0..).map(|(key, value)| format!("{key}{separator} {value}{end}"));
+            entries.collect::<Vec<_>>()
+        };
+        let pairs = entries(",", "_u64)").join(", (");
+        let sizes = vec![present.len()];
+
+        for (label, map, build) in maps {
+            let map = if label.starts_with("Fz") {
+                (*map).to_string()
+            } else {
+                map.replace("Box<str>", stored)
+            };
+            let build = build
+                .replace("boxed(entries)", "entries.into_iter()")
+                .replace("fold_map(entries.into_iter())", "fold_map(entries)");
+            let build = if label.starts_with("Fz") {
+                build.replace("entries", "Vec::from(entries)")
+            } else {
+                build
+            };
+            columns.push(Column {
+                group: group.to_string(),
+                label,
+                setup: format!(
+                    "fn SETUP(_: usize, hit_percent: usize) -> ({map}, Vec<{ty}>) {{
+    let entries = [({pairs}];
+    ({build}, {probes})
+}}
+"
+                ),
+                state: format!("({map}, Vec<{ty}>)"),
+                generics: "",
+                run: format!("look_up(&state.0, &state.1, {get})"),
+                sizes: sizes.clone(),
+                hits: &HITS,
+            });
         }
+
+        let label = match name {
+            "fz_string_map" => "fz_string_map!",
+            "fz_scalar_map" => "fz_scalar_map!",
+            "fz_hash_map" => "fz_hash_map!",
+            _ => "fz_ordered_map!",
+        };
+        columns.push(Column {
+            group: group.to_string(),
+            label,
+            setup: format!(
+                "fn SETUP(_: usize, hit_percent: usize) -> (impl MapQuery<{query}, u64>, Vec<{ty}>) {{
+    let map = {name}!({{ {} }});
+    (map, {probes})
+}}
+",
+                entries(":", "_u64").join(", ")
+            ),
+            state: format!("(M, Vec<{ty}>)"),
+            generics: match query {
+                "str" => "<M: MapQuery<str, u64>>",
+                "i32" => "<M: MapQuery<i32, u64>>",
+                _ => "<M: MapQuery<Record, u64>>",
+            },
+            run: format!("look_up(&state.0, &state.1, {get})"),
+            sizes,
+            hits: &HITS,
+        });
     }
 
-    emit_ordered_suite("ordered", "ORDERED", ordered_producer);
+    columns
 }
 
 fn main() {
-    emit_dense_scalar_benchmark();
-    emit_sparse_scalar_benchmark();
-    emit_random_scalar_benchmark();
-    emit_prefixed_string_benchmark();
-    emit_random_string_benchmark();
-    emit_ordered_benchmark();
-    emit_hashed_benchmark();
-
     println!("cargo::rerun-if-changed=build.rs");
+    emit("runtime_lookups.rs", &runtime_columns());
+    emit("macro_lookups.rs", &macro_columns());
 }

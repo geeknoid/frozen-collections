@@ -93,6 +93,13 @@ mod macro_api {
     use proc_macro2::{Group, TokenStream, TokenTree};
     use quote::{ToTokens, TokenStreamExt, quote};
 
+    /// What macros use when there are fewer than 4 strings, and not all of them are literals.
+    const SMALL_STRING_SET: &str = if cfg!(feature = "compact_str") {
+        ":: FzStringSet"
+    } else {
+        ":: ScanSet"
+    };
+
     #[test]
     fn missing_static_in_map() {
         let r = fz_scalar_map_macro(quote!(
@@ -203,7 +210,7 @@ mod macro_api {
             quote!({ "1111", "1112", "1113", "1114", "1115", "1116", "1117" }),
         );
 
-        check_impl(":: FzStringSet", quote!({ x, "2", "3", }));
+        check_impl(SMALL_STRING_SET, quote!({ x, "2", "3", }));
         check_impl(":: FzStringSet", quote!({ x, "2", "3", "4" }));
 
         check_impl(":: FzStringSet", quote!({ x, y, z, a, b, c, d }));
@@ -285,13 +292,13 @@ mod macro_api {
         check_impl(":: InlineScanSet", quote!({ "1", "2", "3", }));
         check_impl(":: InlineHashSet", quote!({ "1", "2", "3", "4" }));
 
-        check_impl(":: FzOrderedSet", quote!({ Foo(1), Foo(2), Foo(3),}));
+        check_impl(":: ScanSet", quote!({ Foo(1), Foo(2), Foo(3),}));
         check_impl(":: FzOrderedSet", quote!({ Foo(1), Foo(2), Foo(3), Foo(4) }));
 
         check_impl(":: FzScalarSet", quote!({ x, 2, 3, 4, 5, 6, 7 }));
         check_impl(":: FzScalarSet", quote!({ x, 2, 3, 4, 5, 6, 7, 8 }));
 
-        check_impl(":: FzStringSet", quote!({ x, "2", "3", }));
+        check_impl(SMALL_STRING_SET, quote!({ x, "2", "3", }));
         check_impl(":: FzStringSet", quote!({ x, "2", "3", "4" }));
     }
 
@@ -310,13 +317,13 @@ mod macro_api {
         check_impl(":: InlineScanSet", quote!({ "1", "2", "3", }));
         check_impl(":: InlineHashSet", quote!({ "1", "2", "3", "4" }));
 
-        check_impl(":: FzHashSet", quote!({ Foo(1), Foo(2), Foo(3), }));
-        check_impl(":: FzHashSet", quote!({ Foo(1), Foo(2), Foo(3), Foo(4) }));
+        check_impl(":: ScanSet", quote!({ Foo(1), }));
+        check_impl(":: FzHashSet", quote!({ Foo(1), Foo(2), }));
 
         check_impl(":: FzScalarSet", quote!({ x, 2, 3, 4, 5, 6, 7 }));
         check_impl(":: FzScalarSet", quote!({ x, 2, 3, 4, 5, 6, 7, 8 }));
 
-        check_impl(":: FzStringSet", quote!({ x, "2", "3", }));
+        check_impl(SMALL_STRING_SET, quote!({ x, "2", "3", }));
         check_impl(":: FzStringSet", quote!({ x, "2", "3", "4" }));
     }
 
@@ -378,6 +385,7 @@ mod macro_api {
         ] {
             assert!(!map_tokens.contains("CompactString"), "{map_tokens}");
             assert!(!map_tokens.contains("new_compact"), "{map_tokens}");
+            assert!(map_tokens.contains(":: ScanMap"), "{map_tokens}");
             assert!(map_tokens.contains(":: new ("), "{map_tokens}");
         }
 
@@ -388,6 +396,7 @@ mod macro_api {
         ] {
             assert!(!set_tokens.contains("CompactString"), "{set_tokens}");
             assert!(!set_tokens.contains("new_compact"), "{set_tokens}");
+            assert!(set_tokens.contains(":: ScanSet"), "{set_tokens}");
             assert!(set_tokens.contains(":: new ("), "{set_tokens}");
         }
 

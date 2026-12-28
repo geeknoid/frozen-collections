@@ -1,5 +1,6 @@
 //! Search for the pilots of perfect hash tables.
 
+use crate::hash_tables::inline_perfect_hash_table::{reduce, select_slot, tag};
 use crate::utils::has_duplicates;
 use alloc::vec;
 
@@ -8,30 +9,6 @@ use {alloc::boxed::Box, alloc::vec::Vec};
 
 /// Marks a slot which no bucket uses.
 pub(super) const FREE: u32 = u32::MAX;
-
-/// How often to look for pilots, using more and more buckets, before giving up.
-const MAX_ATTEMPTS: usize = 4;
-
-/// Maps a hash code to a number less than `len`, mostly based on the hash code's upper bits.
-#[inline]
-#[expect(clippy::cast_possible_truncation, reason = "The result is less than len")]
-pub(super) const fn reduce(hash_code: u64, len: usize) -> usize {
-    ((hash_code as u128 * len as u128) >> 64) as usize
-}
-
-#[inline]
-pub(super) fn select_slot(hash_code: u64, pilot: u8, num_slots: usize) -> usize {
-    // What flipping these bits does to the product depends on the hash code, so another pilot rearranges the entries.
-    let mixed = hash_code ^ (u64::from(pilot) << 28);
-    reduce(mixed.wrapping_mul(0xBF58_476D_1CE4_E5B9), num_slots)
-}
-
-/// Uses the lower bits of the hash code, since the upper ones mostly select the bucket.
-#[inline]
-#[expect(clippy::cast_possible_truncation, reason = "Only some of the bits are needed")]
-pub(super) const fn tag(hash_code: u64) -> u8 {
-    hash_code as u8
-}
 
 #[expect(clippy::cast_possible_truncation, reason = "There are never more than u32::MAX buckets")]
 const fn to_u32(value: usize) -> u32 {
@@ -86,33 +63,12 @@ impl Buckets {
     }
 }
 
-/// Returns the pilot of each bucket, along with the bucket which uses each slot.
-pub(super) fn find_pilots(hashes: &[u64], num_slots: usize) -> Option<(Box<[u8]>, Vec<u32>)> {
-    let mut num_buckets = hashes.len() / 2 + 1;
-    for _ in 0..MAX_ATTEMPTS {
-        let buckets = Buckets::new(hashes, num_buckets)?;
-        // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "The exact limit is arbitrary, and one step hardly ever matters")]
-        // #[gamma::skip(expr.increment, tag = "equivalent", reason = "The exact limit is arbitrary, and one step hardly ever matters")]
-        if let Some(result) = try_find_pilots(&buckets, num_buckets, num_slots, max_steps(num_buckets)) {
-            return Some(result);
-        }
-
-        num_buckets = more_buckets(num_buckets);
-    }
-
-    None
-}
-
-/// Smaller buckets are easier to place.
-const fn more_buckets(num_buckets: usize) -> usize {
-    num_buckets + num_buckets / 4 + 1
-}
-
 /// How many buckets to place, including the ones which get evicted, before giving up.
 pub(super) const fn max_steps(num_buckets: usize) -> usize {
     num_buckets * 8 + 64
 }
 
+/// Returns the pilot of each bucket, along with the bucket which uses each slot.
 pub(super) fn try_find_pilots(
     buckets: &Buckets,
     num_buckets: usize,
@@ -234,7 +190,10 @@ mod tests {
             let mut fingerprint = 0;
             for seed in 1..=if len > 100 { 1 } else { 20 } {
                 let hashes: Vec<u64> = (0..len).map(|i| split_mix((seed << 32) + i)).collect();
-                let (pilots, owners) = find_pilots(&hashes, hashes.len() + hashes.len() / 20).unwrap();
+                let num_buckets = hashes.len() / 2 + 1;
+                let buckets = Buckets::new(&hashes, num_buckets).unwrap();
+                let num_slots = hashes.len() + hashes.len() / 20;
+                let (pilots, owners) = try_find_pilots(&buckets, num_buckets, num_slots, max_steps(num_buckets)).unwrap();
                 for value in pilots.iter().map(|&pilot| u32::from(pilot)).chain(owners) {
                     fingerprint = split_mix(fingerprint ^ u64::from(value)).wrapping_add(1);
                 }
@@ -272,39 +231,45 @@ mod tests {
 
     #[test]
     #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
-    fn retries_with_more_buckets() {
-        assert_eq!([1, 2, 100].map(more_buckets), [2, 3, 126]);
-        assert_eq!([1, 100].map(max_steps), [72, 864]);
+    fn places_every_bucket() {
+        for seed in 1..200 {
+            // there are no spare slots, so buckets get evicted all the time
+            let hashes: Vec<u64> = (0..60).map(|i| split_mix((seed << 32) + i)).collect();
+            let buckets = Buckets::new(&hashes, 20).unwrap();
+            let Some((pilots, owners)) = try_find_pilots(&buckets, 20, 60, 10_000) else {
+                continue;
+            };
 
-        // The products of these pairs with the multiplier are too close to ever get different slots. So they
-        // need different buckets, which happens with 2, 3, 4, 6, or 8 of them.
-        let mut found = [false; 9];
-        for multiple in 1..5000_u64 {
-            // the inverse of the multiplier
-            let distance = inverse(0xBF58_476D_1CE4_E5B9).wrapping_mul(multiple);
-            for i in 0..20 {
-                let first = split_mix(i);
-                let second = first.wrapping_add(distance);
-                if (0..=u8::MAX).any(|pilot| select_slot(first, pilot, 2) != select_slot(second, pilot, 2)) {
-                    continue;
-                }
-
-                let needed = [2, 3, 4, 6, 8].into_iter().find(|&len| reduce(first, len) != reduce(second, len));
-                let actual = find_pilots(&[first, second], 2).map(|(pilots, _)| pilots.len());
-                assert_eq!(actual, needed.filter(|&len| len < 8));
-                found[needed.unwrap_or_default()] = true;
+            for hash_code in hashes {
+                let bucket = reduce(hash_code, 20);
+                assert_eq!(owners[select_slot(hash_code, pilots[bucket], 60)], to_u32(bucket));
             }
         }
-        assert_eq!(found, [true, false, true, true, true, false, true, false, true]);
     }
 
-    fn inverse(odd: u64) -> u64 {
-        // each step doubles the number of correct bits, starting with 3
-        (0..5).fold(odd, |x, _| x.wrapping_mul(2_u64.wrapping_sub(odd.wrapping_mul(x))))
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and there is no unsafe code to check")]
+    fn gives_up_on_inseparable_hash_codes() {
+        // the products of these pairs with the multiplier are so close that they often end up in the same slot
+        const INVERSE: u64 = 0x96DE_1B17_3F11_9089;
+        assert_eq!(INVERSE.wrapping_mul(0xBF58_476D_1CE4_E5B9), 1);
+        let mut found = false;
+        for multiple in 1..500_u64 {
+            for i in 0..20 {
+                let pair = [split_mix(i), split_mix(i).wrapping_add(INVERSE.wrapping_mul(multiple))];
+                let separable = (0..=u8::MAX).any(|pilot| select_slot(pair[0], pilot, 2) != select_slot(pair[1], pilot, 2));
+                let buckets = Buckets::new(&pair, 1).unwrap();
+                assert_eq!(try_find_pilots(&buckets, 1, 2, 10).is_some(), separable);
+                found |= !separable;
+            }
+        }
+        assert!(found);
     }
 
     #[test]
     fn limits_the_number_of_steps() {
+        assert_eq!([1, 100].map(max_steps), [72, 864]);
+
         // a single entry per bucket, and plenty of slots, so nothing gets evicted
         let hashes = [1 << 61, 3 << 61, 5 << 61, 7 << 61];
         let buckets = Buckets::new(&hashes, 4).unwrap();

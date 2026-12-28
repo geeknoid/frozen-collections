@@ -574,7 +574,12 @@ impl CollectionEmitter {
             // #[gamma::skip(expr.increment, tag = "equivalent", reason = "gen_fz_collection never reads Generator.len")]
             entries.len(),
         )?;
-        let output = generator.gen_fz_hash(entries);
+        // hashing takes longer than comparing a single key
+        let output = if entries.len() < 2 {
+            generator.gen_scan(entries)
+        } else {
+            generator.gen_fz_hash(entries)
+        };
         Ok(self.postflight(output))
     }
 
@@ -585,7 +590,11 @@ impl CollectionEmitter {
             // #[gamma::skip(expr.increment, tag = "equivalent", reason = "gen_fz_collection never reads Generator.len")]
             entries.len(),
         )?;
-        let output = generator.gen_fz_ordered(entries);
+        let output = if entries.len() < MIN_FZ_ENTRIES {
+            generator.gen_scan(entries)
+        } else {
+            generator.gen_fz_ordered(entries)
+        };
         Ok(self.postflight(output))
     }
 
@@ -620,6 +629,13 @@ impl CollectionEmitter {
             // #[gamma::skip(expr.increment, tag = "equivalent", reason = "gen_fz_collection never reads Generator.len")]
             entries.len(),
         )?;
+
+        // FzStringMap and FzStringSet only support a few types of keys, but small collections don't need them.
+        if entries.len() < MIN_FZ_ENTRIES && !is_fz_string_key_type(&self.key_type, self.use_compact_str) {
+            let output = generator.gen_scan(entries);
+            return Ok(self.postflight(output));
+        }
+
         if !self.inferred_key_type {
             generator.fz_string_ctor = FzStringCtor::FromArray;
         }
@@ -737,6 +753,24 @@ fn is_string_type(ty: &Type) -> bool {
         _ => false,
     }
 }
+
+/// Returns whether string collections of any size can be created with this type of key.
+///
+/// This is never the case for inferred types.
+#[cfg(feature = "macros")]
+fn is_fz_string_key_type(ty: &Type, use_compact_str: bool) -> bool {
+    let name = ty.to_token_stream().to_string();
+    let is_supported = if name.ends_with("CompactString") {
+        use_compact_str
+    } else {
+        !name.ends_with("String")
+    };
+    is_supported && is_string_type(ty)
+}
+
+/// Scanning is faster than searching or converting keys when there are fewer entries than this.
+#[cfg(feature = "macros")]
+const MIN_FZ_ENTRIES: usize = 4;
 
 /// Like [`SEED`](crate::emit::string_hash_plan::SEED), for the multipliers of scalar keys.
 const SCALAR_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -1016,16 +1050,49 @@ mod tests {
         let sc = ok_emitter.clone().emit_scalar_collection_expr(entry()).unwrap().to_string();
         assert!(sc.contains("my_key"), "{sc}");
         let st = ok_emitter.emit_string_collection_expr(entry()).unwrap().to_string();
-        assert!(
-            st.contains("my_key") && st.contains(":: from ([") && !st.contains("new_compact"),
-            "{st}"
-        );
+        assert!(st.contains("my_key") && st.contains(":: ScanSet"), "{st}");
 
         let st_ref = CollectionEmitter::new(&parse_quote! { &'static str })
             .emit_string_collection_expr(entry())
             .unwrap()
             .to_string();
         assert!(st_ref.contains(":: from ([") && !st_ref.contains("new_compact"), "{st_ref}");
+
+        let entries = |len| (0..len).flat_map(|_| entry()).collect::<Vec<_>>();
+        for (len, hash, ordered) in [
+            (1, ":: ScanSet", ":: ScanSet"),
+            (2, ":: FzHashSet", ":: ScanSet"),
+            (3, ":: FzHashSet", ":: ScanSet"),
+            (4, ":: FzHashSet", ":: FzOrderedSet"),
+        ] {
+            let emitter = CollectionEmitter::new(&parse_quote! { Key });
+            let code = emitter.clone().emit_hash_collection_expr(entries(len)).unwrap().to_string();
+            assert!(code.contains(hash), "{code}");
+            let code = emitter.emit_ordered_collection_expr(entries(len)).unwrap().to_string();
+            assert!(code.contains(ordered), "{code}");
+        }
+
+        // other types work as long as FzStringSet isn't needed
+        let emit = |emitter: CollectionEmitter, len| emitter.emit_string_collection_expr(entries(len)).unwrap().to_string();
+        let string = CollectionEmitter::new(&parse_quote! { String });
+        assert!(emit(string.clone(), 3).contains(":: ScanSet"));
+        assert!(emit(CollectionEmitter::new(&parse_quote! { std::string::String }), 3).contains(":: ScanSet"));
+        assert!(emit(string, 4).contains(":: FzStringSet"));
+
+        for use_compact_str in [false, true] {
+            let mut compact = CollectionEmitter::new(&parse_quote! { compact_str::CompactString });
+            compact.use_compact_str = use_compact_str;
+            assert_eq!(emit(compact, 3).contains(":: FzStringSet"), use_compact_str);
+
+            let mut boxed = CollectionEmitter::new(&parse_quote! { Box<str> });
+            boxed.use_compact_str = use_compact_str;
+            assert!(emit(boxed, 3).contains(":: FzStringSet"));
+
+            let mut inferred = CollectionEmitter::new_with_inferred_key_type();
+            inferred.use_compact_str = use_compact_str;
+            assert_eq!(emit(inferred.clone(), 3).contains(":: ScanSet"), !use_compact_str);
+            assert!(emit(inferred, 4).contains(":: FzStringSet"));
+        }
 
         #[cfg(feature = "compact_str")]
         {
@@ -1110,7 +1177,7 @@ mod tests {
             .to_string();
 
         // Update this after changing the generated code on purpose. It must never depend on the build or on the machine.
-        assert_eq!(hash_byte_slice(&StableState::with_seed(0), code.as_bytes()), 0x1D6F_B60A_23D1_92B8);
+        assert_eq!(hash_byte_slice(&StableState::with_seed(0), code.as_bytes()), 0x57E4_86A3_0A99_8977);
     }
 
     #[test]
@@ -1274,6 +1341,7 @@ mod tests {
         let bp_mul_lit = Generator::inject_underscores(bp_mul.to_token_stream());
         let mut expected_generator = str_emitter.preflight(dedup_str.len()).unwrap();
         expected_generator.num_hash_slots = plan.num_hash_slots;
+        expected_generator.key_length_range = Some((1, 8));
         let expected_str = expected_generator
             .gen_inline_hash(
                 dedup_str,
@@ -1301,7 +1369,8 @@ mod tests {
 
         assert!(emit(["alphabet", "bravo", "charlie", "delta"]).contains("KeyLengthRange :: < 5 , 8 ,"));
         assert!(emit(["alpha", "bravo", "crane", "delta"]).contains("KeyLengthRange :: < 5 , 5 ,"));
-        assert!(!emit(["a", "bravo", "charlie", "deltas"]).contains("KeyLengthRange"));
+        assert!(emit(["a", "bravo", "charlie", "deltas"]).contains("KeyLengthRange :: < 1 , 7 ,"));
+        assert!(!emit(["a", "bravo", "charlie", "a string with more than 32 bytes."]).contains("KeyLengthRange"));
 
         // only types which are known to compare like strings can use this
         let keys = ["alpha", "bravo", "crane", "delta"];
