@@ -49,6 +49,37 @@ where
     }
 }
 
+impl<K, V> PerfectHashMap<K, V, false, ScaledScalarHasher> {
+    #[doc = include_str!("../doc_snippets/get_unlikely.md")]
+    #[inline]
+    pub(crate) fn get_unlikely<Q>(&self, key: &Q) -> Option<&V>
+    where
+        Q: Scalar + Equivalent<K>,
+    {
+        // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "This only affects performance")]
+        if self.may_contain(key) { self.get(key) } else { None }
+    }
+
+    #[doc = include_str!("../doc_snippets/contains_key_unlikely.md")]
+    #[inline]
+    pub(crate) fn contains_key_unlikely<Q>(&self, key: &Q) -> bool
+    where
+        Q: Scalar + Equivalent<K>,
+    {
+        // #[gamma::skip(logical.and_remove_left, tag = "equivalent", reason = "This only affects performance")]
+        self.may_contain(key) && self.contains_key(key)
+    }
+
+    // #[gamma::skip(fn_value.bool_true, tag = "equivalent", reason = "This only affects performance")]
+    #[inline]
+    fn may_contain<Q>(&self, key: &Q) -> bool
+    where
+        Q: Scalar,
+    {
+        self.entries.may_contain(self.hasher.hash_one(key))
+    }
+}
+
 impl<K, V, const TAGS: bool, H> IntoIterator for PerfectHashMap<K, V, TAGS, H> {
     into_iterator_trait_funcs!();
 }

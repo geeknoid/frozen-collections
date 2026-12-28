@@ -109,6 +109,19 @@ impl<K, V> FzScalarMap<K, V> {
         dispatch_lookup!(&self.map_impl, m => m.get(key))
     }
 
+    #[doc = include_str!("../doc_snippets/get_unlikely.md")]
+    #[inline]
+    pub fn get_unlikely<Q>(&self, key: &Q) -> Option<&V>
+    where
+        Q: Scalar + Comparable<K>,
+    {
+        // #[gamma::skip(match_arm.never_matches, tag = "equivalent", reason = "This only affects performance")]
+        match &self.map_impl {
+            MapTypes::Hash(m) => m.get_unlikely(key),
+            _ => self.get(key),
+        }
+    }
+
     #[doc = include_str!("../doc_snippets/get_mut.md")]
     #[inline]
     pub fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V>
@@ -135,6 +148,20 @@ impl<K, V> FzScalarMap<K, V> {
         Q: Scalar + Comparable<K>,
     {
         dispatch_lookup!(&self.map_impl, m => m.contains_key(key))
+    }
+
+    #[doc = include_str!("../doc_snippets/contains_key_unlikely.md")]
+    #[inline]
+    #[must_use]
+    pub fn contains_key_unlikely<Q>(&self, key: &Q) -> bool
+    where
+        Q: Scalar + Comparable<K>,
+    {
+        // #[gamma::skip(match_arm.never_matches, tag = "equivalent", reason = "This only affects performance")]
+        match &self.map_impl {
+            MapTypes::Hash(m) => m.contains_key_unlikely(key),
+            _ => self.contains_key(key),
+        }
     }
 
     #[doc = include_str!("../doc_snippets/get_disjoint_mut.md")]
@@ -259,6 +286,16 @@ where
     Q: Scalar + Comparable<K>,
 {
     map_query_trait_funcs!();
+
+    #[inline]
+    fn get_unlikely(&self, key: &Q) -> Option<&V> {
+        self.get_unlikely(key)
+    }
+
+    #[inline]
+    fn contains_key_unlikely(&self, key: &Q) -> bool {
+        self.contains_key_unlikely(key)
+    }
 }
 
 impl<K, V> MapIteration<K, V> for FzScalarMap<K, V> {

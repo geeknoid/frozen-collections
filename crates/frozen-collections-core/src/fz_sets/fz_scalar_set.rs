@@ -108,6 +108,20 @@ impl<T> FzScalarSet<T> {
         }
     }
 
+    #[doc = include_str!("../doc_snippets/contains_unlikely.md")]
+    #[inline]
+    #[must_use]
+    pub fn contains_unlikely<Q>(&self, value: &Q) -> bool
+    where
+        Q: Scalar + Comparable<T>,
+    {
+        // #[gamma::skip(match_arm.never_matches, tag = "equivalent", reason = "This only affects performance")]
+        match &self.set_impl {
+            SetTypes::Hash(m) => m.contains_key_unlikely(value),
+            _ => self.contains(value),
+        }
+    }
+
     #[doc = include_str!("../doc_snippets/len.md")]
     #[inline]
     #[must_use]
@@ -202,6 +216,11 @@ where
     Q: Scalar + Comparable<T>,
 {
     set_query_trait_funcs!();
+
+    #[inline]
+    fn contains_unlikely(&self, value: &Q) -> bool {
+        self.contains_unlikely(value)
+    }
 }
 
 impl<T> SetIteration<T> for FzScalarSet<T> {

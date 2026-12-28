@@ -23,6 +23,9 @@ const MAX_WIDE_PACKED_LEN: usize = 32;
 /// With more keys than this, copies of longer strings take up too much of the cache to be worth it.
 const MAX_WIDE_PACKED_KEYS: usize = 1 << 15;
 
+/// With fewer short strings than this, their copies are sure to be in the cache, so there's no need for tags.
+const MIN_TAGGED_LEN: usize = 1 << 15;
+
 /// Two large odd numbers. Reading them from an index takes fewer instructions than making them from scratch.
 const MULTIPLIERS: [u64; 2] = [0x9E37_79B9_7F4A_7C15, 0xBF58_476D_1CE4_E5B9];
 
@@ -151,20 +154,25 @@ where
     /// Taking a function makes it possible to finish the job out of line for long keys. Comparing those involves calls, which would
     /// also slow down the other lookups if they were done here.
     #[inline]
-    pub(crate) fn find<R>(&self, key: &[u8], eq: impl Fn(usize) -> bool, func: impl FnOnce(Option<usize>) -> R) -> R {
+    pub(crate) fn find<const UNLIKELY: bool, R>(&self, key: &[u8], eq: impl Fn(usize) -> bool, func: impl FnOnce(Option<usize>) -> R) -> R {
         // #[gamma::skip(match_arm.never_matches, tag = "equivalent", reason = "find_rare returns the same results, only slower")]
         match self {
-            Self::Packed(index) => func(index.find(key)),
-            _ => self.find_rare(key, eq, func),
+            Self::Packed(index) => func(index.find::<UNLIKELY>(key)),
+            _ => self.find_rare::<UNLIKELY, R>(key, eq, func),
         }
     }
 
     /// Like `find`, but keeps the caller small, for when most maps don't get here.
     #[inline]
-    pub(crate) fn find_rare<R>(&self, key: &[u8], eq: impl Fn(usize) -> bool, func: impl FnOnce(Option<usize>) -> R) -> R {
+    pub(crate) fn find_rare<const UNLIKELY: bool, R>(
+        &self,
+        key: &[u8],
+        eq: impl Fn(usize) -> bool,
+        func: impl FnOnce(Option<usize>) -> R,
+    ) -> R {
         match self {
-            Self::Packed(index) => func(index.find_out_of_line(key)),
-            Self::WidePacked(index) => func(index.find_out_of_line(key)),
+            Self::Packed(index) => func(index.find_out_of_line::<UNLIKELY>(key)),
+            Self::WidePacked(index) => func(index.find_out_of_line::<false>(key)),
             _ => self.find_long(key, eq, func),
         }
     }
@@ -276,7 +284,12 @@ pub(crate) trait PackedKey: Copy {
 
     const MULTIPLIERS: Self::Multipliers;
 
-    /// Whether to look at tags first, which avoids pulling copies of other keys into the cache.
+    /// Holds the result of [`PackedKey::tag`].
+    type Tag: Copy + Eq;
+
+    /// Whether to always look at tags first, which avoids pulling copies of other keys into the cache.
+    ///
+    /// Otherwise, they are only used by lookups which are unlikely to find anything.
     const TAGS: bool;
 
     /// Packs a string such that different strings never have the same result, or returns `None` if it's too long.
@@ -284,12 +297,12 @@ pub(crate) trait PackedKey: Copy {
 
     fn hash_code(self, multipliers: Self::Multipliers) -> u64;
 
-    /// Returns a mix of the length and part of the hash code. Only used if there are tags.
-    fn tag(self, hash_code: u64) -> u16;
+    /// Returns part of the hash code, along with the length if [`PackedKey::Stored`] lacks it.
+    fn tag(self, hash_code: u64) -> Self::Tag;
 
     fn stored(self) -> Self::Stored;
 
-    /// Compares keys which have the same tag, if there are tags.
+    /// Compares keys, which must have the same tag if [`PackedKey::TAGS`] is set.
     fn is_same(self, other: &Self::Stored) -> bool;
 }
 
@@ -298,6 +311,8 @@ impl PackedKey for Packed {
     type Stored = Self;
 
     const MULTIPLIERS: Self::Multipliers = MULTIPLIERS;
+    type Tag = u8;
+
     const TAGS: bool = false;
 
     #[inline]
@@ -313,8 +328,10 @@ impl PackedKey for Packed {
     }
 
     #[inline]
-    fn tag(self, _hash_code: u64) -> u16 {
-        0
+    fn tag(self, hash_code: u64) -> u8 {
+        // #[gamma::skip(expr.increment, tag = "equivalent", reason = "Hash codes this close have the same tag")]
+        // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "Hash codes this close have the same tag")]
+        tag(hash_code)
     }
 
     #[inline]
@@ -335,6 +352,8 @@ impl PackedKey for Compact {
     type Stored = [u64; 2];
 
     const MULTIPLIERS: Self::Multipliers = MULTIPLIERS;
+    type Tag = u8;
+
     const TAGS: bool = false;
 
     /// Also accepts strings of 16 bytes, which are never the same as a shorter one.
@@ -351,8 +370,10 @@ impl PackedKey for Compact {
     }
 
     #[inline]
-    fn tag(self, _hash_code: u64) -> u16 {
-        0
+    fn tag(self, hash_code: u64) -> u8 {
+        // #[gamma::skip(expr.increment, tag = "equivalent", reason = "Hash codes this close have the same tag")]
+        // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "Hash codes this close have the same tag")]
+        tag(hash_code)
     }
 
     #[inline]
@@ -378,6 +399,8 @@ impl PackedKey for WidePacked {
     type Stored = [u64; 4];
 
     const MULTIPLIERS: Self::Multipliers = WIDE_MULTIPLIERS;
+    type Tag = u16;
+
     const TAGS: bool = true;
 
     #[inline]
@@ -437,8 +460,8 @@ impl PackedKey for WidePacked {
 pub(crate) struct PackedIndex<P: PackedKey, V = ()> {
     displacements: Displacements,
 
-    /// The tag of each entry, or empty if not needed.
-    tags: Box<[u16]>,
+    /// The tag of each entry, or empty if there are too few entries for this to be worth it.
+    tags: Box<[P::Tag]>,
 
     /// In the order of the entries, along with their values if those are kept here. There's always at least one.
     slots: Box<[(P::Stored, V)]>,
@@ -454,8 +477,7 @@ impl<P: PackedKey> PackedIndex<P> {
         let keys = reorder(keys, &order);
         let result = Self {
             displacements,
-            // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "Tags which nobody looks at only waste some memory")]
-            tags: if P::TAGS {
+            tags: if P::TAGS || keys.len() >= MIN_TAGGED_LEN {
                 keys.iter().map(|key| key.tag(key.hash_code(P::MULTIPLIERS))).collect()
             } else {
                 Box::default()
@@ -511,26 +533,46 @@ impl<P: PackedKey, V> PackedIndex<P, V> {
         self.slots
     }
 
+    /// Returns the index of a key.
+    ///
+    /// `UNLIKELY` makes this faster if the key isn't there, but slower if it is.
+    #[inline]
+    pub(crate) fn find<const UNLIKELY: bool>(&self, key: &[u8]) -> Option<usize> {
+        let (key, index, stored) = self.candidate::<UNLIKELY>(key)?;
+        branch(key.is_same(stored), index)
+    }
+
+    /// Like `find`, but without a branch that depends on whether the keys are the same.
+    #[inline]
+    pub(crate) fn contains<const UNLIKELY: bool>(&self, key: &[u8]) -> bool {
+        self.candidate::<UNLIKELY>(key).is_some_and(|(key, _, stored)| key.is_same(stored))
+    }
+
+    /// Packs a key, and returns it along with the only index it may have and what is stored there.
     #[inline]
     #[expect(unsafe_code, reason = "Indices are within bounds by construction")]
-    pub(crate) fn find(&self, key: &[u8]) -> Option<usize> {
+    fn candidate<const UNLIKELY: bool>(&self, key: &[u8]) -> Option<(P, usize, &P::Stored)> {
         let key = P::pack(key)?;
         let hash_code = key.hash_code(self.multipliers);
         let index = self.displacements.index(hash_code);
 
-        // SAFETY: There are as many tags as hash codes.
-        if P::TAGS && unsafe { *self.tags.get_unchecked(index) } != key.tag(hash_code) {
+        if P::TAGS {
+            // SAFETY: There are as many tags as hash codes.
+            if unsafe { *self.tags.get_unchecked(index) } != key.tag(hash_code) {
+                return None;
+            }
+        } else if UNLIKELY && self.tags.get(index).is_some_and(|&tag| tag != key.tag(hash_code)) {
             return None;
         }
 
         // SAFETY: There are as many packed keys as hash codes.
         let slot = unsafe { self.slots.get_unchecked(index) };
-        branch(key.is_same(&slot.0), index)
+        Some((key, index, &slot.0))
     }
 
     #[inline(never)]
-    fn find_out_of_line(&self, key: &[u8]) -> Option<usize> {
-        self.find(key)
+    fn find_out_of_line<const UNLIKELY: bool>(&self, key: &[u8]) -> Option<usize> {
+        self.find::<UNLIKELY>(key)
     }
 }
 
@@ -671,7 +713,7 @@ mod tests {
     }
 
     fn check_index<BH: BuildHasher>(index: &StringIndex<BH>, keys: &[String]) {
-        let find = |key: &str| index.find(key.as_bytes(), |i| keys[i] == key, |index| index);
+        let find = |key: &str| index.find::<false, _>(key.as_bytes(), |i| keys[i] == key, |index| index);
         for (i, key) in keys.iter().enumerate() {
             assert_eq!(find(key), Some(i), "{key}");
             for missing in [
@@ -775,10 +817,10 @@ mod tests {
 
         let (mut index_of_15, keys) = index(entries(15)).ok().unwrap();
         for (i, key) in keys.iter().enumerate() {
-            assert_eq!(index_of_15.find(key.as_bytes()), Some(i));
+            assert_eq!(index_of_15.find::<false>(key.as_bytes()), Some(i));
             assert_eq!(index_of_15.slots()[i].1, key.len());
         }
-        assert_eq!(index_of_15.find("a".repeat(16).as_bytes()), None);
+        assert_eq!(index_of_15.find::<false>("a".repeat(16).as_bytes()), None);
         index_of_15.slots_mut()[0].1 = 100;
         assert_eq!(index_of_15.into_slots()[0].1, 100);
 
@@ -827,7 +869,7 @@ mod tests {
         let key = "a".repeat(20);
         let (index, _) = PackedIndex::<WidePacked>::new(&[key.as_bytes()]).unwrap();
         for len in 0..=40 {
-            assert_eq!(index.find("a".repeat(len).as_bytes()), (len == 20).then_some(0), "{len}");
+            assert_eq!(index.find::<false>("a".repeat(len).as_bytes()), (len == 20).then_some(0), "{len}");
         }
     }
 
@@ -879,7 +921,7 @@ mod tests {
         let (index, order) = StringIndex::new(&bytes, Constant);
         let bytes = reorder(bytes, &order.unwrap());
         for (i, key) in bytes.iter().enumerate() {
-            assert_eq!(index.find(key, |index| bytes[index] == *key, |index| index), Some(i));
+            assert_eq!(index.find::<false, _>(key, |index| bytes[index] == *key, |index| index), Some(i));
         }
     }
 
@@ -932,7 +974,7 @@ mod tests {
         let index = StringIndex::<Constant>::default();
         for len in 0..40 {
             assert_eq!(
-                index.find(&vec![0; len], |_| unreachable!("there are no keys"), |index| index),
+                index.find::<false, _>(&vec![0; len], |_| unreachable!("there are no keys"), |index| index),
                 None
             );
         }
@@ -981,8 +1023,8 @@ mod tests {
         let hasher = <BytesHasher>::default();
         let hash_code = hasher.hash_one("b");
         let index = StringIndex::<Constant>::Sorted(Box::new([(hash_code, 0), (hash_code, 1), (hash_code, 2)]), hasher);
-        assert_eq!(index.find(b"b", |i| keys[i] == "b", |index| index), Some(1));
-        assert_eq!(index.find(b"b", |_| false, |index| index), None);
+        assert_eq!(index.find::<false, _>(b"b", |i| keys[i] == "b", |index| index), Some(1));
+        assert_eq!(index.find::<false, _>(b"b", |_| false, |index| index), None);
     }
 
     #[test]
@@ -993,15 +1035,50 @@ mod tests {
             let (index, order) = StringIndex::new(&[&key, &key], Constant);
             assert_eq!(kind(&index), "sorted");
             assert_eq!(order, None);
-            assert_eq!(index.find(&key, |_| true, |index| index), Some(0));
-            assert_eq!(index.find(&key[1..], |_| true, |index| index), None);
+            assert_eq!(index.find::<false, _>(&key, |_| true, |index| index), Some(0));
+            assert_eq!(index.find::<false, _>(&key[1..], |_| true, |index| index), None);
         }
     }
 
     #[test]
-    fn tags_are_only_used_for_wide_keys() {
-        assert_eq!(Packed::pack(b"abc").unwrap().tag(u64::MAX), 0);
-        assert_eq!(Compact::pack(b"abc").unwrap().tag(u64::MAX), 0);
+    #[cfg_attr(miri, ignore = "slow, and smaller indices use the same code")]
+    fn large_indices_have_tags() {
+        fn check<P: PackedKey>(len: usize, prefix: &str) {
+            let keys: Vec<String> = (0..len * 2).map(|i| format!("{prefix}{i:07}")).collect();
+            let bytes: Vec<&[u8]> = keys.iter().map(String::as_bytes).collect();
+            let (present, missing) = bytes.split_at(len);
+            let (index, order) = PackedIndex::<P>::new(present).unwrap();
+            let has_tags = len >= MIN_TAGGED_LEN;
+            assert_eq!(index.tags.len(), if has_tags { len } else { 0 });
+
+            for (i, &original) in order.iter().enumerate() {
+                let key = present[original as usize];
+                assert_eq!(index.find::<true>(key), Some(i));
+                assert_eq!(index.find::<false>(key), Some(i));
+                assert!(index.contains::<true>(key) && index.contains::<false>(key));
+            }
+            for key in missing {
+                assert_eq!(index.find::<true>(key), None);
+                assert_eq!(index.find::<false>(key), None);
+                assert!(!index.contains::<true>(key) && !index.contains::<false>(key));
+            }
+
+            // only about one in 256 of the missing keys has the same tag as the key at its index
+            let candidates = missing.iter().filter(|key| index.candidate::<true>(key).is_some()).count();
+            assert!(if has_tags { candidates < len / 128 } else { candidates == len }, "{candidates}");
+            assert!(missing.iter().all(|key| index.candidate::<false>(key).is_some()));
+        }
+
+        for len in [MIN_TAGGED_LEN - 1, MIN_TAGGED_LEN] {
+            check::<Compact>(len, "");
+            check::<Packed>(len, "123456789");
+        }
+    }
+
+    #[test]
+    fn only_wide_keys_have_their_length_in_the_tag() {
+        assert_eq!(Packed::pack(b"abc").unwrap().tag(u64::MAX), 0xFF);
+        assert_eq!(Compact::pack(b"abc").unwrap().tag(u64::MAX), 0xFF);
         assert_eq!(WidePacked::pack(b"abc").unwrap().tag(u64::MAX), 0x3FF);
     }
 

@@ -28,6 +28,7 @@ frozen-collections-macros = { workspace = true, optional = true }
 
 [dev-dependencies]
 compact_str = { workspace = true }
+equivalent = { workspace = true }
 frozen-collections-core = { workspace = true, features = ["std", "serde", "macros", "emit"] }
 hashbrown = { workspace = true, features = ["serde"] }
 proptest = { workspace = true, features = ["std"] }

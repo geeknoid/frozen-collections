@@ -2,7 +2,7 @@ use crate::DefaultBuildHasher;
 use crate::hashers::BridgeHasher;
 use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs,
-    len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs,
+    len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs, map_query_trait_funcs, partial_eq_trait_funcs, unlikely_funcs,
 };
 use crate::maps::{HashMap, IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, PerfectHashMap, Values, ValuesMut};
 use crate::traits::{LargeCollection, Len, Map, MapExtras, MapIteration, MapQuery};
@@ -151,6 +151,8 @@ where
     {
         dispatch_lookup!(&self.map_impl, m => m.contains_key(key))
     }
+
+    unlikely_funcs!(Q: ?Sized + Hash + Equivalent<K>,);
 
     #[doc = include_str!("../doc_snippets/get_disjoint_mut.md")]
     #[must_use]

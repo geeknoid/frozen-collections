@@ -2,7 +2,7 @@ use crate::maps::decl_macros::len_trait_funcs;
 use crate::maps::{IntoIter as MapIntoIter, Iter as MapIter};
 use crate::sets::decl_macros::{
     bitand_trait_funcs, bitor_trait_funcs, bitxor_trait_funcs, debug_trait_funcs, into_iterator_ref_trait_funcs, into_iterator_trait_funcs,
-    partial_eq_trait_funcs, set_extras_trait_funcs, set_iteration_trait_funcs, set_query_trait_funcs, sub_trait_funcs,
+    partial_eq_trait_funcs, set_extras_trait_funcs, set_iteration_trait_funcs, set_query_trait_funcs, sub_trait_funcs, unlikely_funcs,
 };
 use crate::sets::{IntoIter, Iter};
 use crate::traits::{Len, Scalar, Set, SetExtras, SetIteration, SetOps, SetQuery};
@@ -99,6 +99,8 @@ impl<T, const SZ: usize, const WORDS: usize> InlineSparseScalarLookupSet<T, SZ, 
             false
         }
     }
+
+    unlikely_funcs!(Q: Comparable<T> + Scalar,);
 
     #[doc = include_str!("../doc_snippets/iter.md")]
     #[must_use]

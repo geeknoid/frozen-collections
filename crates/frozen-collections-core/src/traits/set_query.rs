@@ -11,6 +11,16 @@ pub trait SetQuery<Q: ?Sized>: Len {
     #[doc = include_str!("../doc_snippets/contains.md")]
     #[must_use]
     fn contains(&self, value: &Q) -> bool;
+
+    /// Checks whether the set contains a value which probably isn’t there.
+    ///
+    /// This always returns the same result as [`contains`](Self::contains). In large collections of short strings or integers,
+    /// it may be faster if the value isn't there, but slower if it is. By default, this just calls [`contains`](Self::contains).
+    #[inline]
+    #[must_use]
+    fn contains_unlikely(&self, value: &Q) -> bool {
+        self.contains(value)
+    }
 }
 
 #[cfg(feature = "std")]

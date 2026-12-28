@@ -168,7 +168,17 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         BH: BuildHasher,
         str: Equivalent<K>,
     {
-        self.find(key.as_ref(), |entry| Some(entry?.1))
+        self.find::<false, _>(key.as_ref(), |entry| Some(entry?.1))
+    }
+
+    #[doc = include_str!("../doc_snippets/get_unlikely.md")]
+    #[inline]
+    pub fn get_unlikely(&self, key: impl AsRef<str>) -> Option<&V>
+    where
+        BH: BuildHasher,
+        str: Equivalent<K>,
+    {
+        self.find::<true, _>(key.as_ref(), |entry| Some(entry?.1))
     }
 
     #[doc = include_str!("../doc_snippets/get_mut.md")]
@@ -188,7 +198,7 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         BH: BuildHasher,
         str: Equivalent<K>,
     {
-        self.find(key.as_ref(), |entry| entry)
+        self.find::<false, _>(key.as_ref(), |entry| entry)
     }
 
     #[doc = include_str!("../doc_snippets/contains_key.md")]
@@ -199,7 +209,18 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         BH: BuildHasher,
         str: Equivalent<K>,
     {
-        self.find(key.as_ref(), |entry| entry.is_some())
+        self.contains::<false>(key.as_ref())
+    }
+
+    #[doc = include_str!("../doc_snippets/contains_key_unlikely.md")]
+    #[inline]
+    #[must_use]
+    pub fn contains_key_unlikely(&self, key: impl AsRef<str>) -> bool
+    where
+        BH: BuildHasher,
+        str: Equivalent<K>,
+    {
+        self.contains::<true>(key.as_ref())
     }
 
     /// Returns a reference to the value corresponding to the raw UTF-8 byte slice key,
@@ -249,7 +270,8 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         K: AsRef<str>,
         BH: BuildHasher,
     {
-        self.find_bytes(key.as_ref(), |entry| entry.is_some())
+        let key = key.as_ref();
+        self.contains_with::<false>(key, |other| key == other.as_ref().as_bytes())
     }
 
     #[doc = include_str!("../doc_snippets/get_disjoint_mut.md")]
@@ -347,21 +369,21 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         BH: BuildHasher,
     {
         match &self.storage {
-            Storage::Compact(index, _) => index.find(key),
+            Storage::Compact(index, _) => index.find::<false>(key),
 
             // SAFETY: The index was created for these very entries, so it only knows about valid indices.
-            Storage::Pairs(index, entries) => index.find_rare(key, |i| eq(unsafe { &entries.get_unchecked(i).0 }), |i| i),
+            Storage::Pairs(index, entries) => index.find_rare::<false, _>(key, |i| eq(unsafe { &entries.get_unchecked(i).0 }), |i| i),
         }
     }
 
     /// Passes the entry with the given key to a function.
     #[inline]
-    fn find<'a, R>(&'a self, key: &str, func: impl FnOnce(Option<(&'a K, &'a V)>) -> R) -> R
+    fn find<'a, const UNLIKELY: bool, R>(&'a self, key: &str, func: impl FnOnce(Option<(&'a K, &'a V)>) -> R) -> R
     where
         BH: BuildHasher,
         str: Equivalent<K>,
     {
-        self.find_with(key.as_bytes(), |other| key.equivalent(other), func)
+        self.find_with::<UNLIKELY, R>(key.as_bytes(), |other| key.equivalent(other), func)
     }
 
     /// Passes the entry with the given key to a function.
@@ -371,13 +393,18 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
         K: AsRef<str>,
         BH: BuildHasher,
     {
-        self.find_with(key, |other| key == other.as_ref().as_bytes(), func)
+        self.find_with::<false, R>(key, |other| key == other.as_ref().as_bytes(), func)
     }
 
     /// Passes the entry with the given key to a function.
     #[inline]
     #[expect(unsafe_code, reason = "Pre-validated entry index")]
-    fn find_with<'a, R>(&'a self, key: &[u8], eq: impl Fn(&K) -> bool, func: impl FnOnce(Option<(&'a K, &'a V)>) -> R) -> R
+    fn find_with<'a, const UNLIKELY: bool, R>(
+        &'a self,
+        key: &[u8],
+        eq: impl Fn(&K) -> bool,
+        func: impl FnOnce(Option<(&'a K, &'a V)>) -> R,
+    ) -> R
     where
         BH: BuildHasher,
     {
@@ -388,7 +415,7 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
 
                 // SAFETY: There are as many keys as slots.
                 let stored = |i| unsafe { keys.get_unchecked(i) };
-                func(index.find(key).map(|i| (stored(i), &slot(i).1)))
+                func(index.find::<UNLIKELY>(key).map(|i| (stored(i), &slot(i).1)))
             }
             Storage::Pairs(index, entries) => {
                 // SAFETY: The index was created for these very entries, so it only knows about valid indices.
@@ -408,11 +435,31 @@ impl<K, V, BH> FzStringMap<K, V, BH> {
                 // #[gamma::skip(relational.gt_to_ge, tag = "equivalent", reason = "This only affects performance")]
                 // #[gamma::skip(relational.gt_to_lt, tag = "equivalent", reason = "This only affects performance")]
                 if size_of::<V>() > MAX_COMPACT_VALUE_SIZE {
-                    index.find(key, eq, func)
+                    index.find::<UNLIKELY, _>(key, eq, func)
                 } else {
-                    index.find_rare(key, eq, func)
+                    index.find_rare::<UNLIKELY, _>(key, eq, func)
                 }
             }
+        }
+    }
+
+    #[inline]
+    fn contains<const UNLIKELY: bool>(&self, key: &str) -> bool
+    where
+        BH: BuildHasher,
+        str: Equivalent<K>,
+    {
+        self.contains_with::<UNLIKELY>(key.as_bytes(), |other| key.equivalent(other))
+    }
+
+    #[inline]
+    fn contains_with<const UNLIKELY: bool>(&self, key: &[u8], eq: impl Fn(&K) -> bool) -> bool
+    where
+        BH: BuildHasher,
+    {
+        match &self.storage {
+            Storage::Compact(index, _) => index.contains::<UNLIKELY>(key),
+            Storage::Pairs(..) => self.find_with::<UNLIKELY, _>(key, eq, |entry| entry.is_some()),
         }
     }
 
@@ -660,6 +707,16 @@ where
     str: Equivalent<K>,
 {
     map_query_trait_funcs!();
+
+    #[inline]
+    fn get_unlikely(&self, key: &Q) -> Option<&V> {
+        self.get_unlikely(key)
+    }
+
+    #[inline]
+    fn contains_key_unlikely(&self, key: &Q) -> bool {
+        self.contains_key_unlikely(key)
+    }
 }
 
 impl<K, V, BH> MapIteration<K, V> for FzStringMap<K, V, BH>
@@ -895,6 +952,8 @@ mod tests {
                 let entry = value.as_ref().map(|value| (key.clone().into_boxed_str(), *value));
                 let entry = entry.as_ref().map(|x| (&x.0, &x.1));
                 assert_eq!(map.get(&key), value.as_ref());
+                assert_eq!(map.get_unlikely(&key), value.as_ref());
+                assert_eq!(map.contains_key_unlikely(&key), value.is_some());
                 assert_eq!(map.get_bytes(&key), value.as_ref());
                 assert_eq!(map.get_key_value(&key), entry);
                 assert_eq!(map.get_key_value_bytes(&key), entry);

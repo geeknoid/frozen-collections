@@ -1,7 +1,7 @@
 use crate::maps::decl_macros::{
     common_primary_funcs, debug_trait_funcs, get_disjoint_mut_funcs, index_trait_funcs, into_iterator_trait_funcs,
     into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs, len_trait_funcs, map_extras_trait_funcs, map_iteration_trait_funcs,
-    map_query_trait_funcs, partial_eq_trait_funcs, scan_primary_funcs,
+    map_query_trait_funcs, partial_eq_trait_funcs, scan_primary_funcs, unlikely_funcs,
 };
 use crate::maps::{IntoIter, IntoKeys, IntoValues, Iter, IterMut, Keys, Values, ValuesMut};
 use crate::traits::{Len, Map, MapExtras, MapIteration, MapQuery};
@@ -61,6 +61,7 @@ impl<K, V, const SZ: usize> InlineScanMap<K, V, SZ> {
     }
 
     scan_primary_funcs!();
+    unlikely_funcs!(Q: ?Sized + Equivalent<K>,);
     common_primary_funcs!(const_len, entries);
 }
 
