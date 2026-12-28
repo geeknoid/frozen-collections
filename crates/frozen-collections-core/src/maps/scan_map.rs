@@ -58,6 +58,16 @@ impl<K, V> Default for ScanMap<K, V> {
     }
 }
 
+impl<KI, K, V, const N: usize> From<[(KI, V); N]> for ScanMap<K, V>
+where
+    KI: Into<K>,
+    K: Eq,
+{
+    fn from(entries: [(KI, V); N]) -> Self {
+        Self::new(entries.into_iter().map(|(k, v)| (k.into(), v)).collect())
+    }
+}
+
 impl<K, V, Q> Map<K, V, Q> for ScanMap<K, V> where Q: ?Sized + Equivalent<K> {}
 
 impl<K, V, Q> MapExtras<K, V, Q> for ScanMap<K, V>
@@ -240,6 +250,14 @@ mod tests {
         let entries = || vec![(Box::new(1), 10), (Box::new(2), 20), (Box::new(3), 30)];
         check_numbers!(ScanMap::new(entries()), 1, 2);
         check_numbers!(InlineScanMap::<_, _, 3>::new(entries()), 1, 2);
+    }
+
+    #[test]
+    fn converts_keys() {
+        let map = ScanMap::<Box<str>, i32>::from([("a", 1), ("b", 2), ("a", 3)]);
+        assert_eq!(map.len(), 2);
+        assert_eq!(map.get_bytes("a"), Some(&3));
+        assert_eq!(map.get_bytes("b"), Some(&2));
     }
 
     #[test]

@@ -632,6 +632,11 @@ impl CollectionEmitter {
 
         // FzStringMap and FzStringSet only support a few types of keys, but small collections don't need them.
         if entries.len() < MIN_FZ_ENTRIES && !is_fz_string_key_type(&self.key_type, self.use_compact_str) {
+            // This may be an alias of a type that larger collections support, along with conversions from other strings.
+            if !self.inferred_key_type && !is_string_type(&self.key_type) {
+                generator.fz_string_ctor = FzStringCtor::FromArray;
+            }
+
             let output = generator.gen_scan(entries);
             return Ok(self.postflight(output));
         }
@@ -1078,6 +1083,18 @@ mod tests {
         assert!(emit(string.clone(), 3).contains(":: ScanSet"));
         assert!(emit(CollectionEmitter::new(&parse_quote! { std::string::String }), 3).contains(":: ScanSet"));
         assert!(emit(string, 4).contains(":: FzStringSet"));
+
+        // only types we don't know get their keys converted, since that makes it harder for the compiler to infer types
+        let converts = |emitter| {
+            let code = emit(emitter, 3);
+            assert!(code.contains(":: ScanSet"), "{code}");
+            code.contains(":: from ([")
+        };
+        assert!(converts(CollectionEmitter::new(&parse_quote! { Alias })));
+        assert!(!converts(CollectionEmitter::new(&parse_quote! { String })));
+        let mut inferred = CollectionEmitter::new_with_inferred_key_type();
+        inferred.use_compact_str = false;
+        assert!(!converts(inferred));
 
         for use_compact_str in [false, true] {
             let mut compact = CollectionEmitter::new(&parse_quote! { compact_str::CompactString });

@@ -504,3 +504,36 @@ fn small_collections_keep_the_type_of_their_keys() {
     ];
     assert_eq!(keys, ["a"; 6]);
 }
+
+/// The macros can't tell what these stand for.
+type BoxedKey = Box<str>;
+type OwnedKey = String;
+type BorrowedKey = &'static str;
+
+#[test]
+fn small_collections_support_aliases_of_key_types() {
+    let key = "a";
+    let owned = || String::from("b");
+
+    fz_string_map!(let map: Map1<BoxedKey, i32>, { key: 1, "b": 2 });
+    assert_eq!((map.get("a"), map.get("b"), map.get("c")), (Some(&1), Some(&2), None));
+
+    fz_string_map!(let map: Map2<BoxedKey, i32>, { owned(): 1 });
+    assert_eq!((map.get("a"), map.get("b")), (None, Some(&1)));
+
+    fz_string_map!(let map: Map3<OwnedKey, i32>, { owned(): 1 });
+    assert_eq!((map.get("a"), map.get("b")), (None, Some(&1)));
+
+    fz_string_map!(let map: Map4<BorrowedKey, i32>, { key: 1 });
+    assert_eq!((map.get("a"), map.get("b")), (Some(&1), None));
+
+    fz_string_set!(let set: Set5<BoxedKey>, { key });
+    assert!(set.contains("a") && !set.contains("b"));
+
+    fz_string_set!(let set: Set6<OwnedKey>, { owned() });
+    assert!(set.contains("b") && !set.contains("a"));
+
+    // large enough for `FzStringMap`
+    fz_string_map!(let map: Map7<BoxedKey, i32>, { key: 1, "b": 2, "c": 3, "d": 4 });
+    assert_eq!((map.len(), map.get("a"), map.get("e")), (4, Some(&1), None));
+}

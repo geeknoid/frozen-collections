@@ -479,7 +479,8 @@ fn collect(workspace_root: &Path, allow_dirty: bool) -> Result<Artifact, String>
 /// Returns nothing if the operating system doesn't tell, or if there is no way to choose a core.
 fn fastest_core() -> Option<usize> {
     Command::new("taskset").arg("--version").output().ok()?;
-    (0..std::thread::available_parallelism().ok()?.get())
+    allowed_cores()?
+        .into_iter()
         .filter_map(|core| {
             let capacity =
                 fs::read_to_string(format!("/sys/devices/system/cpu/cpu{core}/cpu_capacity"))
@@ -488,6 +489,22 @@ fn fastest_core() -> Option<usize> {
         })
         .max()
         .map(|(_, core)| core)
+}
+
+/// Returns the cores which this process may use, or nothing if the operating system doesn't tell.
+fn allowed_cores() -> Option<Vec<usize>> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let ranges = status
+        .lines()
+        .find_map(|line| line.strip_prefix("Cpus_allowed_list:"))?;
+
+    // for example 0-3,8,10-11
+    let mut cores = Vec::new();
+    for range in ranges.trim().split(',') {
+        let (first, last) = range.split_once('-').unwrap_or((range, range));
+        cores.extend(first.parse::<usize>().ok()?..=last.parse().ok()?);
+    }
+    Some(cores)
 }
 
 fn report_path(workspace_root: &Path, bench: &str, engine: Engine) -> PathBuf {
