@@ -1,4 +1,4 @@
-use crate::analyzers::{ScalarKeyAnalysisResult, analyze_scalar_keys};
+use crate::analyzers::{ScalarKeyAnalysisResult, TableLimits, analyze_scalar_keys};
 use crate::fz_maps::FzScalarMap;
 use crate::hashers::{ScaledScalarHasher, SpreadScalarHasher};
 use crate::maps::decl_macros::len_trait_funcs;
@@ -39,7 +39,7 @@ enum SetTypes<T> {
     Spread(HashMap<T, (), LargeCollection, SpreadScalarHasher>),
 }
 
-/// A set optimized for fast read access with integer or enum values.
+/// A set optimized for fast read access with integers, characters, or enum values.
 ///
 #[doc = include_str!("../doc_snippets/about.md")]
 ///
@@ -62,7 +62,7 @@ impl<T> FzScalarSet<T> {
         T: Scalar,
     {
         let entries = SortedAndDeduppedVec::new(entries.into_iter().map(|x| (x, ())).collect(), |x, y| x.0.cmp(&y.0));
-        let analysis = analyze_scalar_keys(entries.iter().map(|x| x.0));
+        let analysis = analyze_scalar_keys(entries.iter().map(|x| x.0), TableLimits::SET);
 
         Self {
             set_impl: match analysis {

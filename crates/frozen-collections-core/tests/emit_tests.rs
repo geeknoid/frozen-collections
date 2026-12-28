@@ -7,7 +7,7 @@ mod collection_emitter {
     use frozen_collections_core::emit::{CollectionEmitter, CollectionEntry};
     use frozen_collections_core::traits::Scalar;
     use quote::ToTokens;
-    use syn::parse_quote;
+    use syn::{Expr, parse_quote};
 
     #[cfg(feature = "compact_str")]
     #[test]
@@ -241,6 +241,26 @@ mod collection_emitter {
         assert!(emit(&[1_i32, 2, 3, 4, 5, 6, 7, 9]).contains("InlineSparseScalarLookupSet"));
         let sparse = emit(&[1_isize, 2, 3, 4, 5, 6, 7, 9]);
         assert!(sparse.contains(":: ScalarHasher"), "{sparse}");
+    }
+
+    #[test]
+    fn test_sets_have_larger_lookup_tables_than_maps() {
+        fn emit(gap: i32, value: Option<&Expr>) -> String {
+            let entries = (0..20)
+                .map(|i| CollectionEntry::map_entry(i * gap, parse_quote!(KEY), value.cloned().unwrap_or_else(|| parse_quote!(()))))
+                .collect();
+            let mut emitter = CollectionEmitter::new(&parse_quote!(i32));
+            if value.is_some() {
+                emitter = emitter.value_type(&parse_quote!(i32));
+            }
+            emitter.emit_scalar_collection(entries).unwrap().to_string()
+        }
+
+        let value = parse_quote!(1);
+        assert!(emit(9, Some(&value)).contains("InlineSparseScalarLookupMap"));
+        assert!(!emit(50, Some(&value)).contains("InlineSparseScalarLookupMap"));
+        assert!(emit(50, None).contains("InlineSparseScalarLookupSet"));
+        assert!(!emit(70, None).contains("InlineSparseScalarLookupSet"));
     }
 
     #[test]

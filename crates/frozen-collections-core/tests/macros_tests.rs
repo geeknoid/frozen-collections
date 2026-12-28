@@ -135,6 +135,37 @@ mod macro_api {
     }
 
     #[test]
+    fn character_and_byte_literals_use_lookup_tables() {
+        for keys in [quote!({ 'b', 'a', 'c' }), quote!({ b'b', b'a', b'c' })] {
+            let r = fz_scalar_set_macro(keys).unwrap().to_string();
+            assert!(r.contains("InlineDenseScalarLookupSet"), "{r}");
+            assert!(r.contains("97usize , 99usize"), "{r}");
+        }
+
+        for (ty, a, c) in [(quote!(char), quote!('a'), quote!('c')), (quote!(u8), quote!(b'a'), quote!(b'c'))] {
+            let r = fz_scalar_map_macro(quote!(static M: MT<#ty, i32>, { #a: 11, #c: 22 }))
+                .unwrap()
+                .to_string();
+            assert!(r.contains("InlineSparseScalarLookupMap"), "{r}");
+            assert!(r.contains(&format!("({a} , 11) , ({c} , 22)")), "{r}");
+            assert!(!r.contains("LazyLock"), "{r}");
+        }
+    }
+
+    #[test]
+    fn characters_dont_mix_with_other_types() {
+        for keys in [quote!({ 'a', 1_u32 }), quote!({ 'a', b'b' }), quote!({ b'a', 1_i32 })] {
+            assert_eq!(
+                "incompatible scalar literal type",
+                fz_scalar_set_macro(keys).unwrap_err().to_string()
+            );
+        }
+
+        let r = fz_string_set_macro(quote!({ 'a', 'b' }));
+        assert_eq!("string macro cannot contain scalar keys", r.unwrap_err().to_string());
+    }
+
+    #[test]
     fn invalid_literal() {
         let r = fz_scalar_set_macro(quote!(
             { 123.0, 234.0 }

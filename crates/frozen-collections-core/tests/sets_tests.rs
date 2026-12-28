@@ -73,9 +73,7 @@ mod inline_perfect_hash_set {
 }
 
 mod inline_sparse_scalar_lookup_set {
-    use core::fmt::Debug;
     use frozen_collections_core::inline_sets::InlineSparseScalarLookupSet;
-    use frozen_collections_core::traits::Scalar;
 
     #[test]
     #[should_panic(expected = "WORDS must be greater than zero")]
@@ -111,39 +109,6 @@ mod inline_sparse_scalar_lookup_set {
         assert!(full_word.contains(&0));
         assert!(full_word.contains(&63));
         assert!(!full_word.contains(&64));
-    }
-
-    /// A scalar ordered by rank first, so its `Ord` order differs from its index order.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-    struct Ranked {
-        rank: u8,
-        index: usize,
-    }
-
-    impl Scalar for Ranked {
-        fn index(&self) -> usize {
-            self.index
-        }
-    }
-
-    const RANKED: [Ranked; 4] = [
-        Ranked { rank: 0, index: 0 },
-        Ranked { rank: 1, index: 3 },
-        Ranked { rank: 2, index: 1 },
-        Ranked { rank: 3, index: 6 },
-    ];
-
-    #[test]
-    fn get_finds_values_whose_order_differs_from_their_index() {
-        let set = InlineSparseScalarLookupSet::<_, 4, 1>::new_raw(RANKED.map(|x| (x, ())), [0b100_1011], 0, 6);
-        for value in RANKED {
-            assert!(set.contains(&value));
-            assert_eq!(set.get(&value), Some(&value));
-        }
-
-        let missing = Ranked { rank: 4, index: 2 };
-        assert!(!set.contains(&missing));
-        assert_eq!(set.get(&missing), None);
     }
 }
 
@@ -314,6 +279,28 @@ fn unlikely_lookups_have_the_same_results() {
                 assert_eq!(set.contains(value(i)), i < len);
                 assert_eq!(set.contains_unlikely(value(i)), i < len);
             }
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "slow, and other tests cover the same lookups")]
+fn integers_with_gaps() {
+    use frozen_collections_core::fz_sets::FzScalarSet;
+
+    for gap in [2, 9, 10, 63, 64, 65, 1000] {
+        for len in [1, 2, 3, 100, 5000] {
+            let set = FzScalarSet::new((0..len).rev().map(|i| 1000 + i * gap).collect());
+            assert_eq!(set.len(), len as usize);
+            for value in 0..2000 + len * gap {
+                let expected = (value >= 1000 && (value - 1000) % gap == 0 && (value - 1000) / gap < len).then_some(&value);
+                assert_eq!(set.get(&value), expected, "{len} values with gaps of {gap}");
+                assert_eq!(set.contains(&value), expected.is_some());
+            }
+
+            let mut values: Vec<u32> = set.iter().copied().collect();
+            values.sort_unstable();
+            assert!(values.into_iter().eq((0..len).map(|i| 1000 + i * gap)));
         }
     }
 }

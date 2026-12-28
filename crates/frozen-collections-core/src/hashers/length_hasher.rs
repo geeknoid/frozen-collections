@@ -36,3 +36,15 @@ where
 impl StrBytesHasher for LengthHasher {}
 
 impl_key_eq_using_equivalent!([] LengthHasher);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bytes_with_the_same_hash_code_are_told_apart() {
+        assert_eq!(LengthHasher.hash_one(b"hello".as_slice()), LengthHasher.hash_one("world"));
+        assert!(LengthHasher.bytes_eq(b"hello", b"hello"));
+        assert!(!LengthHasher.bytes_eq(b"hello", b"world"));
+    }
+}

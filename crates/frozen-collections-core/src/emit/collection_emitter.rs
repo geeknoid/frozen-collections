@@ -1,5 +1,6 @@
 use crate::analyzers::{
-    Effort, ScalarKeyAnalysisResult, SliceKeyAnalysisResult, analyze_scalar_keys, find_perfect_hash, find_scalar_magic, has_collisions,
+    Effort, ScalarKeyAnalysisResult, SliceKeyAnalysisResult, TableLimits, analyze_scalar_keys, find_perfect_hash, find_scalar_magic,
+    has_collisions,
 };
 #[cfg(feature = "compact_str")]
 use crate::analyzers::{StringKeyType, analyze_string_key_type};
@@ -341,7 +342,12 @@ impl CollectionEmitter {
         let analysis = if K::TARGET_DEPENDENT_INDEX {
             ScalarKeyAnalysisResult::General
         } else {
-            analyze_scalar_keys(entries.iter().map(|x| x.key))
+            let limits = if self.value_type.is_none() {
+                TableLimits::SET
+            } else {
+                TableLimits::MAP
+            };
+            analyze_scalar_keys(entries.iter().map(|x| x.key), limits)
         };
 
         let mut generator = self.preflight(entries.len())?;
@@ -1108,7 +1114,8 @@ mod tests {
             let mut inferred = CollectionEmitter::new_with_inferred_key_type();
             inferred.use_compact_str = use_compact_str;
             assert_eq!(emit(inferred.clone(), 3).contains(":: ScanSet"), !use_compact_str);
-            assert!(emit(inferred, 4).contains(":: FzStringSet"));
+            let code = emit(inferred, 4);
+            assert!(code.contains(":: FzStringSet") && !code.contains(":: from (["), "{code}");
         }
 
         #[cfg(feature = "compact_str")]

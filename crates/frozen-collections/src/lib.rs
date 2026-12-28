@@ -193,16 +193,16 @@
 //!
 //! The available implementation strategies are:
 //!
-//! - **Scalar as Hash**. When the keys are of an integer or enum type, this uses the keys themselves
+//! - **Scalar as Hash**. When the keys are of an integer, character, or enum type, this uses the keys themselves
 //!   as hash codes, avoiding the overhead of hashing.
 //!
 //! - **Length as Hash**. When the keys are of a string type, the lengths of the keys
 //!   are used as hash code, avoiding the overhead of hashing.
 //!
-//! - **Dense Scalar Lookup**. When the keys represent a contiguous range of integer or enum values,
+//! - **Dense Scalar Lookup**. When the keys represent a contiguous range of integers, characters, or enum values,
 //!   lookups use a simple array instead of hashing.
 //!
-//! - **Sparse Scalar Lookup**. When the keys represent a sparse range of integer or enum values,
+//! - **Sparse Scalar Lookup**. When the keys represent a sparse range of integers, characters, or enum values,
 //!   lookups use a sparse array instead of hashing.
 //!
 //! - **Left-Hand Substring Hashing**. When the keys are of a string type, this uses sub-slices of
@@ -272,7 +272,7 @@ pub use frozen_collections_core::__vec;
 ///
 /// # Alternate Choices
 ///
-/// If your keys are integers or enum variants, you should use the [`fz_scalar_map!`] macro instead.
+/// If your keys are integers, characters, or enum variants, you should use the [`fz_scalar_map!`] macro instead.
 /// If your keys are strings, you should use the [`fz_string_map!`] macro instead. Both of these will
 /// deliver better performance since they are specifically optimized for those key types.
 ///
@@ -427,7 +427,7 @@ pub use frozen_collections_macros::fz_hash_map;
 ///
 /// # Alternate Choices
 ///
-/// If your values are integers or enum variants, you should use the [`fz_scalar_set!`] macro instead.
+/// If your values are integers, characters, or enum variants, you should use the [`fz_scalar_set!`] macro instead.
 /// If your values are strings, you should use the [`fz_string_set`] macro instead. Both of these will
 /// deliver better performance since they are specifically optimized for those value types.
 ///
@@ -514,7 +514,7 @@ pub use frozen_collections_macros::fz_hash_set;
 ///
 /// # Alternate Choices
 ///
-/// If your keys are integers or enum variants, you should use the [`fz_scalar_map!`] macro instead.
+/// If your keys are integers, characters, or enum variants, you should use the [`fz_scalar_map!`] macro instead.
 /// If your keys are strings, you should use the [`fz_string_map!`] macro instead. Both of these will
 /// deliver better performance since they are specifically optimized for those key types.
 ///
@@ -664,7 +664,7 @@ pub use frozen_collections_macros::fz_ordered_map;
 ///
 /// # Alternate Choices
 ///
-/// If your values are integers or enum variants, you should use the [`fz_scalar_set!`] macro instead.
+/// If your values are integers, characters, or enum variants, you should use the [`fz_scalar_set!`] macro instead.
 /// If your values are strings, you should use the [`fz_string_set`] macro instead. Both of these will
 /// deliver better performance since they are specifically optimized for those value types.
 ///
@@ -768,7 +768,7 @@ pub use frozen_collections_macros::fz_ordered_set;
 ///     Person::Bob: 2,
 /// });
 ///
-/// // Scalar maps can also be used with any integer type as key.
+/// // Scalar maps can also be used with `char` and any integer type as key.
 /// //
 /// // This declares a global static map. This results in a static variable called MY_INT_MAP of type MyIntMapType.
 /// fz_scalar_map!(static MY_INT_MAP: MyIntMapType<i32, i32>, {
@@ -889,7 +889,7 @@ pub use frozen_collections_macros::fz_scalar_map;
 ///     Person::Bob,
 /// });
 ///
-/// // Scalar sets can also be used with any integer type as value.
+/// // Scalar sets can also be used with `char` and any integer type as value.
 /// //
 /// // This declares a global static set. This results in a static variable called MY_INT_SET of type MyIntSetType.
 /// fz_scalar_set!(static MY_INT_SET: MyIntSetType<i32>, {

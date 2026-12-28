@@ -17,5 +17,3 @@ where
 }
 
 impl_key_eq_using_equivalent!([] ScalarHasher);
-
-// `u64` is only a scalar on 64-bit targets

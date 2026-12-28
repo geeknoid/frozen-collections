@@ -25,6 +25,7 @@ pub(super) enum ScalarType {
     U32,
     U64,
     USize,
+    Char,
     Undecided,
 }
 
@@ -112,6 +113,8 @@ pub(super) fn assess_keys(entries: &[Entry], macro_kind: MacroKind) -> syn::Resu
 fn eval_literal_expr(expr: &ExprLit) -> syn::Result<DiscoveredKeyKind> {
     let kind = match &expr.lit {
         Lit::Str(_) => DiscoveredKeyKind::LiteralString,
+        Lit::Char(_) => DiscoveredKeyKind::LiteralScalar(ScalarType::Char),
+        Lit::Byte(_) => DiscoveredKeyKind::LiteralScalar(ScalarType::U8),
         Lit::Int(expr) => match expr.suffix() {
             "i8" => DiscoveredKeyKind::LiteralScalar(ScalarType::I8),
             "i16" => DiscoveredKeyKind::LiteralScalar(ScalarType::I16),
