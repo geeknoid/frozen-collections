@@ -39,7 +39,7 @@ enum SetTypes<T> {
     Spread(HashMap<T, (), LargeCollection, SpreadScalarHasher>),
 }
 
-/// A set optimized for fast read access with integer or enum values.
+/// A set optimized for fast read access with integers, characters, or enum values.
 ///
 #[doc = include_str!("../doc_snippets/about.md")]
 ///

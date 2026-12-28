@@ -229,16 +229,16 @@ which specific underlying implementation strategy to use and how to lay out data
 
 The available implementation strategies are:
 
-- **Scalar as Hash**. When the keys are of an integer or enum type, this uses the keys themselves
+- **Scalar as Hash**. When the keys are of an integer, character, or enum type, this uses the keys themselves
   as hash codes, avoiding the overhead of hashing.
 
 - **Length as Hash**. When the keys are of a string type, the lengths of the keys
   are used as hash code, avoiding the overhead of hashing.
 
-- **Dense Scalar Lookup**. When the keys represent a contiguous range of integer or enum values,
+- **Dense Scalar Lookup**. When the keys represent a contiguous range of integers, characters, or enum values,
   lookups use a simple array instead of hashing.
 
-- **Sparse Scalar Lookup**. When the keys represent a sparse range of integer or enum values,
+- **Sparse Scalar Lookup**. When the keys represent a sparse range of integers, characters, or enum values,
   lookups use a sparse array instead of hashing.
 
 - **Left-Hand Substring Hashing**. When the keys are of a string type, this uses sub-slices of

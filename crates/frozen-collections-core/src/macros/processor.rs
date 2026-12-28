@@ -8,7 +8,7 @@ use core::fmt::Display;
 use core::str::FromStr;
 use proc_macro2::{Span, TokenStream};
 use quote::ToTokens;
-use syn::{Expr, LitInt, LitStr, Type, UnOp, parse_str, parse2};
+use syn::{Expr, ExprLit, Lit, LitChar, LitInt, LitStr, Type, UnOp, parse_str, parse2};
 
 #[cfg(not(feature = "std"))]
 use alloc::string::{String, ToString};
@@ -40,6 +40,7 @@ pub(super) fn process(payload: Payload, emitter: CollectionEmitter, macro_kind: 
         EffectiveKeyKind::AllLiteralScalars(ScalarType::U32) => handle_literal_scalar_keys::<u32>(emitter, entries, ""),
         EffectiveKeyKind::AllLiteralScalars(ScalarType::U64) => handle_literal_scalar_keys::<u64>(emitter, entries, ""),
         EffectiveKeyKind::AllLiteralScalars(ScalarType::USize) => handle_literal_scalar_keys::<usize>(emitter, entries, ""),
+        EffectiveKeyKind::AllLiteralScalars(ScalarType::Char) => handle_literal_char_keys(emitter, entries),
         EffectiveKeyKind::AllLiteralScalars(ScalarType::Undecided) => match declared_scalar_type(&emitter.key_type) {
             Some(ScalarType::I8) => handle_literal_scalar_keys::<i8>(emitter, entries, ""),
             Some(ScalarType::I16) => handle_literal_scalar_keys::<i16>(emitter, entries, ""),
@@ -51,8 +52,10 @@ pub(super) fn process(payload: Payload, emitter: CollectionEmitter, macro_kind: 
             Some(ScalarType::U32) => handle_literal_scalar_keys::<u32>(emitter, entries, ""),
             Some(ScalarType::U64) => handle_literal_scalar_keys::<u64>(emitter, entries, ""),
             Some(ScalarType::USize) => handle_literal_scalar_keys::<usize>(emitter, entries, ""),
-            Some(ScalarType::Undecided) | None if !emitter.inferred_key_type => handle_unresolved_literal_scalar_keys(emitter, entries),
-            Some(ScalarType::Undecided) | None => handle_literal_scalar_keys::<i32>(emitter, entries, "i32"),
+            Some(ScalarType::Char | ScalarType::Undecided) | None if !emitter.inferred_key_type => {
+                handle_unresolved_literal_scalar_keys(emitter, entries)
+            }
+            Some(ScalarType::Char | ScalarType::Undecided) | None => handle_literal_scalar_keys::<i32>(emitter, entries, "i32"),
         },
         EffectiveKeyKind::LiteralAndExpressionScalars => handle_expr_keys(emitter, entries, CollectionEmitter::emit_scalar_collection_expr),
         EffectiveKeyKind::AllLiteralStrings => handle_literal_string_keys(emitter, entries),
@@ -154,6 +157,25 @@ where
         .map_err(|e| syn::Error::new(Span::call_site(), e.as_str()))
 }
 
+fn handle_literal_char_keys(emitter: CollectionEmitter, entries: Vec<Entry>) -> syn::Result<TokenStream> {
+    let mut coll_entries = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let k = parse2::<LitChar>(entry.key.to_token_stream())?.value();
+
+        if let Some(value) = entry.value {
+            coll_entries.push(CollectionEntry::map_entry(k, entry.key, value));
+        } else {
+            coll_entries.push(CollectionEntry::set_entry(k, entry.key));
+        }
+    }
+
+    emitter
+        .const_keys(true)
+        .const_values(true)
+        .emit_scalar_collection(coll_entries)
+        .map_err(|e| syn::Error::new(Span::call_site(), e.as_str()))
+}
+
 fn handle_unresolved_literal_scalar_keys(emitter: CollectionEmitter, entries: Vec<Entry>) -> syn::Result<TokenStream> {
     let coll_entries = parse_literal_scalar_entries::<i128>(entries, "")?;
 
@@ -164,6 +186,7 @@ fn handle_unresolved_literal_scalar_keys(emitter: CollectionEmitter, entries: Ve
         .map_err(|e| syn::Error::new(Span::call_site(), e.as_str()))
 }
 
+/// Returns whether an integer literal is negated, along with the literal itself. Byte literals are converted to integers.
 fn extract_scalar_lit(expr: &Expr) -> syn::Result<(bool, LitInt)> {
     let inner = match expr {
         Expr::Group(group) => &*group.expr,
@@ -174,6 +197,7 @@ fn extract_scalar_lit(expr: &Expr) -> syn::Result<(bool, LitInt)> {
             let lit = parse2::<LitInt>(unary.expr.to_token_stream())?;
             Ok((true, lit))
         }
+        Expr::Lit(ExprLit { lit: Lit::Byte(lit), .. }) => Ok((false, LitInt::new(&lit.value().to_string(), lit.span()))),
         other => {
             let lit = parse2::<LitInt>(other.to_token_stream())?;
             Ok((false, lit))
@@ -237,6 +261,10 @@ mod tests {
         let (negated, lit) = extract_scalar_lit(&grouped).unwrap();
         assert!(negated);
         assert_eq!(lit.base10_digits(), "7");
+
+        let (negated, lit) = extract_scalar_lit(&parse_quote!(b'a')).unwrap();
+        assert!(!negated);
+        assert_eq!(lit.base10_digits(), "97");
     }
 
     #[test]
@@ -260,6 +288,21 @@ mod tests {
         }];
         let err = process(Payload { entries }, bad_scalar_emitter, MacroKind::Scalar).unwrap_err();
         assert_eq!(err.to_string(), "symbol_name is required for static collections");
+
+        let bad_char_emitter = CollectionEmitter::new(&parse_quote!(char)).static_instance(true);
+        let entries = vec![Entry {
+            key: parse_quote!('a'),
+            value: None,
+        }];
+        let err = process(Payload { entries }, bad_char_emitter, MacroKind::Scalar).unwrap_err();
+        assert_eq!(err.to_string(), "symbol_name is required for static collections");
+
+        let entries = vec![Entry {
+            key: parse_quote!(1),
+            value: None,
+        }];
+        let err = handle_literal_char_keys(CollectionEmitter::new(&parse_quote!(char)), entries).unwrap_err();
+        assert_eq!(err.to_string(), "expected character literal");
     }
 
     #[test]

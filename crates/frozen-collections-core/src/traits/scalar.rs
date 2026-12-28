@@ -89,6 +89,8 @@ macro_rules! impl_signed_nz_scalar {
     };
 }
 
+impl_unsigned_scalar!(char);
+
 #[cfg(target_pointer_width = "64")]
 impl_unsigned_scalar!(u8, u16, u32, u64, usize);
 #[cfg(target_pointer_width = "64")]
@@ -118,6 +120,14 @@ mod tests {
             assert!(!isize::TARGET_DEPENDENT_LOW_BITS && !NonZeroIsize::TARGET_DEPENDENT_LOW_BITS);
             assert!(!usize::TARGET_DEPENDENT_INDEX && !NonZeroUsize::TARGET_DEPENDENT_INDEX);
             assert!(!i32::TARGET_DEPENDENT_INDEX && !NonZeroI32::TARGET_DEPENDENT_INDEX);
+            assert!(!char::TARGET_DEPENDENT_INDEX);
         }
+    }
+
+    #[test]
+    fn characters_use_their_code_points() {
+        assert_eq!('\0'.index(), 0);
+        assert_eq!('a'.index(), 0x61);
+        assert_eq!(char::MAX.index(), 0x10_FFFF);
     }
 }
