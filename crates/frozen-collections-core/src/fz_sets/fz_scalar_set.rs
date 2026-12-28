@@ -1,4 +1,4 @@
-use crate::analyzers::{ScalarKeyAnalysisResult, analyze_scalar_keys};
+use crate::analyzers::{ScalarKeyAnalysisResult, TableLimits, analyze_scalar_keys};
 use crate::fz_maps::FzScalarMap;
 use crate::hashers::{ScaledScalarHasher, SpreadScalarHasher};
 use crate::maps::decl_macros::len_trait_funcs;
@@ -62,7 +62,7 @@ impl<T> FzScalarSet<T> {
         T: Scalar,
     {
         let entries = SortedAndDeduppedVec::new(entries.into_iter().map(|x| (x, ())).collect(), |x, y| x.0.cmp(&y.0));
-        let analysis = analyze_scalar_keys(entries.iter().map(|x| x.0));
+        let analysis = analyze_scalar_keys(entries.iter().map(|x| x.0), TableLimits::SET);
 
         Self {
             set_impl: match analysis {

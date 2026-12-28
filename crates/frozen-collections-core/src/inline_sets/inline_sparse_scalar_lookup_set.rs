@@ -6,6 +6,7 @@ use crate::sets::decl_macros::{
 };
 use crate::sets::{IntoIter, Iter};
 use crate::traits::{Len, Scalar, Set, SetExtras, SetIteration, SetOps, SetQuery};
+use crate::utils::{count_bits_before, rank_of_bit};
 use core::fmt::Debug;
 use core::hash::Hash;
 use core::ops::{BitAnd, BitOr, BitXor, Sub};
@@ -33,6 +34,11 @@ pub struct InlineSparseScalarLookupSet<T, const SZ: usize, const WORDS: usize> {
     min: usize,
     len_bits: usize,
     bits: [u64; WORDS],
+
+    /// The number of bits set before each word.
+    counts: [u32; WORDS],
+
+    /// In the order of their indices.
     entries: [(T, ()); SZ],
 }
 
@@ -46,7 +52,8 @@ impl<T, const SZ: usize, const WORDS: usize> InlineSparseScalarLookupSet<T, SZ, 
     /// # Expectations
     ///
     /// Callers must ensure:
-    /// - Entries are sorted and deduplicated.
+    /// - Entries are sorted and deduplicated, and their indices are in ascending order.
+    /// - Each entry has a bit in `bits`, and no others are set.
     #[must_use]
     pub const fn new_raw(sorted_and_dedupped_entries: [(T, ()); SZ], bits: [u64; WORDS], min: usize, max: usize) -> Self {
         assert!(WORDS > 0, "WORDS must be greater than zero");
@@ -55,10 +62,14 @@ impl<T, const SZ: usize, const WORDS: usize> InlineSparseScalarLookupSet<T, SZ, 
         assert!(span / 64 + 1 == WORDS, "range size must match bitset word count");
         let len_bits = span.checked_add(1).expect("range must not span the full usize space");
 
+        let mut counts = [0; WORDS];
+        count_bits_before(&bits, &mut counts);
+
         Self {
             min,
             len_bits,
             bits,
+            counts,
             entries: sorted_and_dedupped_entries,
         }
     }
@@ -70,16 +81,10 @@ impl<T, const SZ: usize, const WORDS: usize> InlineSparseScalarLookupSet<T, SZ, 
     where
         Q: Comparable<T> + Scalar,
     {
-        // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "Fast-path bitset check before binary search; missing keys still return None from binary_search_by.")]
-        if self.contains(value) {
-            // Entries are sorted by Ord, which custom scalars may define differently from their index order.
-            self.entries
-                .binary_search_by(|entry| value.compare(&entry.0).reverse())
-                .ok()
-                .map(|i| &self.entries[i].0)
-        } else {
-            None
-        }
+        // Entries are in the same order as their bits.
+        let offset = value.index().wrapping_sub(self.min);
+        let index = rank_of_bit(&self.bits, &self.counts, offset)?;
+        self.entries.get(index).map(|entry| &entry.0)
     }
 
     #[doc = include_str!("../doc_snippets/contains.md")]

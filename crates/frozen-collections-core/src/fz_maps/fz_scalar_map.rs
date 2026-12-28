@@ -1,4 +1,4 @@
-use crate::analyzers::{ScalarKeyAnalysisResult, analyze_scalar_keys};
+use crate::analyzers::{ScalarKeyAnalysisResult, TableLimits, analyze_scalar_keys};
 use crate::hashers::{ScaledScalarHasher, SpreadScalarHasher};
 use crate::maps::decl_macros::{
     debug_trait_funcs, index_trait_funcs, into_iterator_trait_funcs, into_iterator_trait_mut_ref_funcs, into_iterator_trait_ref_funcs,
@@ -83,7 +83,7 @@ impl<K, V> FzScalarMap<K, V> {
         K: Scalar,
     {
         let entries = SortedAndDeduppedVec::new(entries, |x, y| x.0.cmp(&y.0));
-        let analysis = analyze_scalar_keys(entries.iter().map(|x| x.0));
+        let analysis = analyze_scalar_keys(entries.iter().map(|x| x.0), TableLimits::MAP);
 
         Self {
             map_impl: match analysis {

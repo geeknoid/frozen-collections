@@ -432,9 +432,9 @@ fn magic_multiplier_perfect_hash_scalar_collections() {
         assert!(!isize_set.contains(&-(1_isize << i)));
     }
 
-    // 16 multiples of 64 (aligned sparse keys): every key has low 6 bits == 0.
+    // 16 multiples of 256 (aligned sparse keys): every key has low 8 bits == 0.
     let expanded_set = fz_scalar_set_macro(quote!({
-        0, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960,
+        0, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2304, 2560, 2816, 3072, 3328, 3584, 3840,
     }))
     .unwrap()
     .to_string();
@@ -444,12 +444,24 @@ fn magic_multiplier_perfect_hash_scalar_collections() {
     );
 
     let aligned_set = fz_scalar_set!({
-        0_i32, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960,
+        0_i32, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2304, 2560, 2816, 3072, 3328, 3584, 3840,
     });
     for i in 0..16i32 {
-        assert!(aligned_set.contains(&(i * 64)));
-        assert!(!aligned_set.contains(&(i * 64 + 1)));
+        assert!(aligned_set.contains(&(i * 256)));
+        assert!(!aligned_set.contains(&(i * 256 + 1)));
     }
-    assert!(!aligned_set.contains(&-64));
-    assert!(!aligned_set.contains(&1024));
+    assert!(!aligned_set.contains(&-256));
+    assert!(!aligned_set.contains(&4096));
+}
+
+#[test]
+fn sets_with_gaps() {
+    fz_scalar_set!(static SET: SetType<i32>, { -100, -60, 0, 1, 35, 99, 150, 200, 263, 264, 500 });
+
+    let values = [-100, -60, 0, 1, 35, 99, 150, 200, 263, 264, 500];
+    for value in -200..700 {
+        let expected = values.iter().find(|x| **x == value);
+        assert_eq!(SET.get(&value), expected);
+        assert_eq!(SET.contains(&value), expected.is_some());
+    }
 }

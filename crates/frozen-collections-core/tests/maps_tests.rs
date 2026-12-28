@@ -458,3 +458,30 @@ fn unlikely_lookups_have_the_same_results() {
         }
     }
 }
+
+#[test]
+#[cfg_attr(miri, ignore = "slow, and other tests cover the same lookups")]
+fn integers_with_gaps() {
+    use frozen_collections_core::fz_maps::FzScalarMap;
+
+    // The last ones have the same gaps, but only one of them is small enough for a lookup table.
+    for (len, gap) in [
+        (1_u32, 9),
+        (100, 2),
+        (100, 9),
+        (100, 10),
+        (5000, 9),
+        (5000, 10),
+        (200_000, 5),
+        (220_000, 5),
+    ] {
+        let map = FzScalarMap::new((0..len).rev().map(|i| (1000 + i * gap, i)).collect());
+        assert_eq!(map.len(), len as usize);
+        for key in 0..2000 + len * gap {
+            let expected = (key >= 1000 && (key - 1000) % gap == 0)
+                .then(|| (key - 1000) / gap)
+                .filter(|&i| i < len);
+            assert_eq!(map.get(&key).copied(), expected, "{len} keys with gaps of {gap}");
+        }
+    }
+}

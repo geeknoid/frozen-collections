@@ -1,5 +1,6 @@
 use crate::analyzers::{
-    Effort, ScalarKeyAnalysisResult, SliceKeyAnalysisResult, analyze_scalar_keys, find_perfect_hash, find_scalar_magic, has_collisions,
+    Effort, ScalarKeyAnalysisResult, SliceKeyAnalysisResult, TableLimits, analyze_scalar_keys, find_perfect_hash, find_scalar_magic,
+    has_collisions,
 };
 #[cfg(feature = "compact_str")]
 use crate::analyzers::{StringKeyType, analyze_string_key_type};
@@ -341,7 +342,12 @@ impl CollectionEmitter {
         let analysis = if K::TARGET_DEPENDENT_INDEX {
             ScalarKeyAnalysisResult::General
         } else {
-            analyze_scalar_keys(entries.iter().map(|x| x.key))
+            let limits = if self.value_type.is_none() {
+                TableLimits::SET
+            } else {
+                TableLimits::MAP
+            };
+            analyze_scalar_keys(entries.iter().map(|x| x.key), limits)
         };
 
         let mut generator = self.preflight(entries.len())?;

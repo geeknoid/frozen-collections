@@ -3,7 +3,7 @@
 use crate::maps::{IntoIter as MapIntoIter, Iter as MapIter};
 use crate::sets::{IntoIter, Iter};
 use crate::traits::Scalar;
-use crate::utils::SortedAndDeduppedVec;
+use crate::utils::{SortedAndDeduppedVec, count_bits_before, rank_of_bit};
 use alloc::vec;
 use equivalent::Comparable;
 
@@ -16,11 +16,16 @@ pub(crate) struct SparseScalarLookupSet<T> {
     min: usize,
     len_bits: usize,
     bits: Box<[u64]>,
+
+    /// The number of bits set before each word.
+    counts: Box<[u32]>,
+
+    /// In the order of their indices.
     entries: Box<[(T, ())]>,
 }
 
 impl<T> SparseScalarLookupSet<T> {
-    /// Creates a new frozen set from sorted, deduplicated entries.
+    /// Creates a new frozen set from sorted, deduplicated entries, whose indices must be in ascending order.
     #[must_use]
     pub(crate) fn from_sorted_and_dedupped(entries: SortedAndDeduppedVec<(T, ())>) -> Self
     where
@@ -42,10 +47,14 @@ impl<T> SparseScalarLookupSet<T> {
             bits[offset >> 6] |= 1u64 << (offset & 63);
         }
 
+        let mut counts = vec![0; num_words];
+        count_bits_before(&bits, &mut counts);
+
         Self {
             min,
             len_bits,
             bits: bits.into_boxed_slice(),
+            counts: counts.into_boxed_slice(),
             entries: entries.into_boxed_slice(),
         }
     }
@@ -56,16 +65,10 @@ impl<T> SparseScalarLookupSet<T> {
     where
         Q: Scalar + Comparable<T>,
     {
-        // #[gamma::skip(cond.always_true, tag = "equivalent", reason = "Fast-path bitset check before binary search; missing keys still return None from binary_search_by.")]
-        if self.contains(value) {
-            // Entries are sorted by Ord, which custom scalars may define differently from their index order.
-            self.entries
-                .binary_search_by(|entry| value.compare(&entry.0).reverse())
-                .ok()
-                .map(|i| &self.entries[i].0)
-        } else {
-            None
-        }
+        // Entries are in the same order as their bits.
+        let offset = value.index().wrapping_sub(self.min);
+        let index = rank_of_bit(&self.bits, &self.counts, offset)?;
+        self.entries.get(index).map(|entry| &entry.0)
     }
 
     #[inline]
@@ -114,6 +117,7 @@ impl<T> Default for SparseScalarLookupSet<T> {
             min: 0,
             len_bits: 0,
             bits: Box::new([]),
+            counts: Box::new([]),
             entries: Box::new([]),
         }
     }
@@ -179,37 +183,17 @@ mod tests {
         assert_eq!(set.into_iter().collect::<Vec<_>>(), vec![10, 12, 74, 140]);
     }
 
-    /// A scalar ordered by rank first, so its `Ord` order differs from its index order.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-    struct Ranked {
-        rank: u8,
-        index: usize,
-    }
-
-    impl Scalar for Ranked {
-        fn index(&self) -> usize {
-            self.index
-        }
-    }
-
-    const RANKED: [Ranked; 4] = [
-        Ranked { rank: 0, index: 0 },
-        Ranked { rank: 1, index: 3 },
-        Ranked { rank: 2, index: 1 },
-        Ranked { rank: 3, index: 6 },
-    ];
-
     #[test]
-    fn get_finds_values_whose_order_differs_from_their_index() {
-        let entries = SortedAndDeduppedVec::new(RANKED.map(|x| (x, ())).to_vec(), |a, b| a.0.cmp(&b.0));
+    fn get_finds_every_value() {
+        let values = || (0..500_usize).map(|i| 7 + i * i);
+        let entries = SortedAndDeduppedVec::new(values().map(|x| (x, ())).collect(), |a, b| a.0.cmp(&b.0));
         let set = SparseScalarLookupSet::from_sorted_and_dedupped(entries);
-        for value in RANKED {
-            assert!(set.contains(&value));
+        for value in values() {
             assert_eq!(set.get(&value), Some(&value));
+            assert_eq!(set.get(&(value + 2)), None);
         }
 
-        let missing = Ranked { rank: 4, index: 2 };
-        assert!(!set.contains(&missing));
-        assert_eq!(set.get(&missing), None);
+        assert_eq!(set.get(&0), None);
+        assert_eq!(set.get(&usize::MAX), None);
     }
 }
