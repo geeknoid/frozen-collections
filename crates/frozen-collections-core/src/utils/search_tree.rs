@@ -121,6 +121,7 @@ impl<const B: usize> SearchTree<B> {
             // #[gamma::skip(arith.mul_to_div, tag = "timeout", reason = "The search never gets to a leaf")]
             // #[gamma::skip(arith.add_to_sub, tag = "timeout", reason = "The search never gets to a leaf")]
             // #[gamma::skip(literal.int_decrement, tag = "timeout", reason = "The search never gets to a leaf")]
+            // #[gamma::skip(arith.add_to_mul, tag = "timeout", reason = "The search never gets to a leaf")]
             first = first * (B + 1) + (smaller + 1) * B;
         }
 

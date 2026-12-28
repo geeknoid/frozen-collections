@@ -152,6 +152,7 @@ where
     /// also slow down the other lookups if they were done here.
     #[inline]
     pub(crate) fn find<R>(&self, key: &[u8], eq: impl Fn(usize) -> bool, func: impl FnOnce(Option<usize>) -> R) -> R {
+        // #[gamma::skip(match_arm.never_matches, tag = "equivalent", reason = "find_rare returns the same results, only slower")]
         match self {
             Self::Packed(index) => func(index.find(key)),
             _ => self.find_rare(key, eq, func),
