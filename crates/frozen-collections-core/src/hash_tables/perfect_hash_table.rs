@@ -14,7 +14,7 @@ use {alloc::boxed::Box, alloc::vec::Vec};
 pub(crate) struct PerfectHashTable<T, const TAGS: bool> {
     displacements: Displacements,
 
-    /// Empty if there are no tags.
+    /// Empty if there are no tags. If `TAGS` isn't set, then only large tables have them, for lookups which are unlikely to find anything.
     tags: Box<[u8]>,
 
     pub(crate) entries: Box<[T]>,
@@ -40,6 +40,9 @@ pub(crate) fn reorder<T>(items: Vec<T>, order: &[u32]) -> Box<[T]> {
     result
 }
 
+/// With fewer entries than this, looking at tags first takes longer than comparing scalars right away.
+const MIN_TAGGED_LEN: usize = 1 << 16;
+
 impl<T, const TAGS: bool> PerfectHashTable<T, TAGS> {
     /// Creates a new hash table.
     ///
@@ -54,14 +57,27 @@ impl<T, const TAGS: bool> PerfectHashTable<T, TAGS> {
 
         Ok(Self {
             displacements,
-            tags: if TAGS { tags(&hash_codes, &order) } else { Box::default() },
+            tags: if TAGS || entries.len() >= MIN_TAGGED_LEN {
+                tags(&hash_codes, &order)
+            } else {
+                Box::default()
+            },
             entries: reorder(entries.into_vec(), &order),
         })
     }
 
     #[inline]
-    #[expect(unsafe_code, reason = "Indices are within bounds by construction")]
     pub(crate) fn find_index(&self, hash_code: u64, eq: impl Fn(&T) -> bool) -> Option<usize> {
+        // #[gamma::skip(expr.increment, tag = "equivalent", reason = "Hash codes this close lead to the same entry")]
+        // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "Hash codes this close lead to the same entry")]
+        let (index, entry) = self.candidate(hash_code)?;
+        branch(eq(entry), index)
+    }
+
+    /// Returns the only entry that may match, along with its index.
+    #[inline]
+    #[expect(unsafe_code, reason = "Indices are within bounds by construction")]
+    fn candidate(&self, hash_code: u64) -> Option<(usize, &T)> {
         // #[gamma::skip(expr.increment, tag = "equivalent", reason = "Hash codes this close lead to the same entry")]
         // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "Hash codes this close lead to the same entry")]
         let index = self.displacements.index(hash_code);
@@ -74,7 +90,7 @@ impl<T, const TAGS: bool> PerfectHashTable<T, TAGS> {
         }
 
         // SAFETY: Indices are always less than the number of entries
-        branch(eq(unsafe { self.entries.get_unchecked(index) }), index)
+        Some((index, unsafe { self.entries.get_unchecked(index) }))
     }
 
     #[inline]
@@ -91,7 +107,17 @@ impl<T, const TAGS: bool> PerfectHashTable<T, TAGS> {
     pub(crate) fn contains(&self, hash_code: u64, eq: impl Fn(&T) -> bool) -> bool {
         // #[gamma::skip(expr.increment, tag = "equivalent", reason = "Hash codes this close lead to the same entry")]
         // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "Hash codes this close lead to the same entry")]
-        self.find_index(hash_code, eq).is_some()
+        self.candidate(hash_code).is_some_and(|(_, entry)| eq(entry))
+    }
+
+    /// Returns whether to look any further for an entry which is unlikely to be there.
+    #[inline]
+    pub(crate) fn may_contain(&self, hash_code: u64) -> bool {
+        // #[gamma::skip(expr.increment, tag = "equivalent", reason = "Hash codes this close lead to the same entry")]
+        // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "Hash codes this close lead to the same entry")]
+        self.tags
+            .get(self.displacements.index(hash_code))
+            .is_none_or(|&other| other == tag(hash_code))
     }
 
     #[inline]
@@ -159,6 +185,23 @@ mod tests {
         // 900 values are missing, and about one in 256 has the same tag as the entry at its index
         let comparisons = check::<true>();
         assert!((100..115).contains(&comparisons), "{comparisons}");
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "slow, and smaller tables use the same code")]
+    fn large_tables_have_tags() {
+        for len in [MIN_TAGGED_LEN - 1, MIN_TAGGED_LEN] {
+            let values = 0..len as u64;
+            let entries = DeduppedVec::from_unique(values.clone().collect());
+            let table = PerfectHashTable::<u64, false>::new(entries, |x| hash(*x)).ok().unwrap();
+            let has_tags = len == MIN_TAGGED_LEN;
+            assert_eq!(table.tags.len(), if has_tags { len } else { 0 });
+            assert!(values.clone().all(|x| table.may_contain(hash(x))));
+
+            // only about one in 256 of the missing values has the same tag as the entry at its index
+            let candidates = values.map(|x| hash(x + len as u64)).filter(|x| table.may_contain(*x)).count();
+            assert!(if has_tags { candidates < len / 128 } else { candidates == len }, "{candidates}");
+        }
     }
 
     #[test]

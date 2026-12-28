@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Added `get_unlikely` and `contains_key_unlikely` to `FzStringMap` and `FzScalarMap`, and `contains_unlikely` to `FzStringSet` and `FzScalarSet`. They return the same results as `get`, `contains_key`, and `contains`, but are faster in large collections if hardly any lookup finds something, such as when checking against a block list. To make this possible, collections with at least 32,768 short strings or 65,536 integers use one more byte per entry.
+
+### Changed
+
+- Made `contains_key` and `contains` faster in `FzStringMap`, `FzStringSet`, `FzScalarMap`, and `FzScalarSet` when it's hard to predict whether a key is there. This helps code which uses the result as a value, for example to count matches, rather than code which branches on it.
+
 ## 0.10.0 - 2026-12-28
 
 ### Added

@@ -424,3 +424,37 @@ mod fz_string_map {
         }
     }
 }
+
+#[test]
+#[cfg_attr(miri, ignore = "slow, and smaller maps use the same code")]
+fn unlikely_lookups_have_the_same_results() {
+    use frozen_collections_core::fz_maps::{FzScalarMap, FzStringMap};
+
+    // around the sizes from which on there are tags
+    for len in [0, 1, 10, 1000, 40_000, 70_000] {
+        for factor in [1, 2, 0x9E37_79B1] {
+            let key = |i: u32| i.wrapping_mul(factor);
+            let map = FzScalarMap::new((0..len).map(|i| (key(i), i)).collect());
+            for i in 0..len * 2 + 2 {
+                let expected = (i < len).then_some(i);
+                assert_eq!(map.get(&key(i)), expected.as_ref());
+                assert_eq!(map.get_unlikely(&key(i)), expected.as_ref());
+                assert_eq!(map.contains_key(&key(i)), expected.is_some());
+                assert_eq!(map.contains_key_unlikely(&key(i)), expected.is_some());
+            }
+        }
+
+        // these all end up in different kinds of maps
+        for prefix in ["", "1234567890", "12345678901234567890", "1234567890123456789012345678901234567890"] {
+            let key = |i: u32| format!("{prefix}{i:06}");
+            let map = FzStringMap::new((0..len).map(|i| (key(i), i)).collect());
+            for i in 0..len * 2 + 2 {
+                let expected = (i < len).then_some(i);
+                assert_eq!(map.get(key(i)), expected.as_ref());
+                assert_eq!(map.get_unlikely(key(i)), expected.as_ref());
+                assert_eq!(map.contains_key(key(i)), expected.is_some());
+                assert_eq!(map.contains_key_unlikely(key(i)), expected.is_some());
+            }
+        }
+    }
+}

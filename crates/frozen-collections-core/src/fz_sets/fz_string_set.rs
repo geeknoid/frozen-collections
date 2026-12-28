@@ -131,6 +131,17 @@ impl<T, BH> FzStringSet<T, BH> {
         self.map.contains_key(value)
     }
 
+    #[doc = include_str!("../doc_snippets/contains_unlikely.md")]
+    #[inline]
+    #[must_use]
+    pub fn contains_unlikely(&self, value: impl AsRef<str>) -> bool
+    where
+        BH: BuildHasher,
+        str: Equivalent<T>,
+    {
+        self.map.contains_key_unlikely(value)
+    }
+
     /// Returns a reference to the value in the set matching the raw UTF-8 byte slice,
     /// without requiring UTF-8 validation of the query slice.
     #[inline]
