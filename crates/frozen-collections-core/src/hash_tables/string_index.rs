@@ -14,6 +14,9 @@ const WORD_LEN: usize = 8;
 /// The length in bytes of the longest strings which fit in [`Packed`].
 const MAX_PACKED_LEN: usize = 16;
 
+/// The length in bytes of the longest strings which fit in [`Compact`].
+const MAX_COMPACT_LEN: usize = 15;
+
 /// The length in bytes of the longest strings which fit in [`WidePacked`].
 const MAX_WIDE_PACKED_LEN: usize = 32;
 
@@ -151,6 +154,15 @@ where
     pub(crate) fn find<R>(&self, key: &[u8], eq: impl Fn(usize) -> bool, func: impl FnOnce(Option<usize>) -> R) -> R {
         match self {
             Self::Packed(index) => func(index.find(key)),
+            _ => self.find_rare(key, eq, func),
+        }
+    }
+
+    /// Like `find`, but keeps the caller small, for when most maps don't get here.
+    #[inline]
+    pub(crate) fn find_rare<R>(&self, key: &[u8], eq: impl Fn(usize) -> bool, func: impl FnOnce(Option<usize>) -> R) -> R {
+        match self {
+            Self::Packed(index) => func(index.find_out_of_line(key)),
             Self::WidePacked(index) => func(index.find_out_of_line(key)),
             _ => self.find_long(key, eq, func),
         }
@@ -237,11 +249,15 @@ fn four_words(key: &[u8]) -> (u64, u64) {
     let read = |offset| {
         // SAFETY: The length is at least 4, and `inner` is at most half of the length and at most `last`. So all of the offsets below
         // are within `0..=last`.
-        u64::from(u32::from_ne_bytes(unsafe { read_bytes(key, offset) }))
+        u64::from(u32::from_le_bytes(unsafe { read_bytes(key, offset) }))
     };
 
     (read(0) | read(inner) << 32, read(last) | read(last - inner) << 32)
 }
+
+/// Like [`Packed`], but takes up less space since it only works for strings of up to [`MAX_COMPACT_LEN`] bytes.
+#[derive(Clone, Copy)]
+pub(crate) struct Compact(Packed);
 
 /// The content of a string of up to [`MAX_WIDE_PACKED_LEN`] bytes.
 #[derive(Clone, Copy)]
@@ -313,6 +329,51 @@ impl PackedKey for Packed {
     }
 }
 
+impl PackedKey for Compact {
+    type Multipliers = [u64; 2];
+
+    /// The length is in the uppermost byte.
+    type Stored = [u64; 2];
+
+    const MULTIPLIERS: Self::Multipliers = MULTIPLIERS;
+    const TAGS: bool = false;
+
+    /// Also accepts strings of 16 bytes, which are never the same as a shorter one.
+    #[inline]
+    fn pack(key: &[u8]) -> Option<Self> {
+        Packed::new(key).map(Self)
+    }
+
+    #[inline]
+    fn hash_code(self, multipliers: Self::Multipliers) -> u64 {
+        // #[gamma::skip(expr.increment, tag = "equivalent", reason = "Any hash function works, as long as it is always the same one")]
+        // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "Any hash function works, as long as it is always the same one")]
+        self.0.hash(multipliers)
+    }
+
+    #[inline]
+    // #[gamma::skip(fn_value.one, tag = "equivalent", reason = "Nobody looks at these tags")]
+    fn tag(self, _hash_code: u64) -> u16 {
+        // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "Nobody looks at these tags")]
+        0
+    }
+
+    #[inline]
+    fn stored(self) -> [u64; 2] {
+        let Packed { first, last, len } = self.0;
+
+        // Puts the bytes in their original order, and makes space for the length by dropping the first one. That one isn't needed: the
+        // last 7 bytes along with the first 8 are enough. With fewer than 8 bytes, this still keeps the last 4.
+        [first, last.rotate_left(32) >> 8 | len << 56]
+    }
+
+    #[inline]
+    fn is_same(self, other: &[u64; 2]) -> bool {
+        let [first, last] = self.stored();
+        ((first ^ other[0]) | (last ^ other[1])) == 0
+    }
+}
+
 impl PackedKey for WidePacked {
     type Multipliers = [u64; 4];
 
@@ -376,14 +437,14 @@ impl PackedKey for WidePacked {
 
 /// Finds short strings using copies of them.
 #[derive(Clone)]
-pub(crate) struct PackedIndex<P: PackedKey> {
+pub(crate) struct PackedIndex<P: PackedKey, V = ()> {
     displacements: Displacements,
 
     /// The tag of each entry, or empty if not needed.
     tags: Box<[u16]>,
 
-    /// In the order of the entries. There's always at least one.
-    keys: Box<[P::Stored]>,
+    /// In the order of the entries, along with their values if those are kept here. There's always at least one.
+    slots: Box<[(P::Stored, V)]>,
 
     multipliers: P::Multipliers,
 }
@@ -402,15 +463,60 @@ impl<P: PackedKey> PackedIndex<P> {
             } else {
                 Box::default()
             },
-            keys: keys.iter().map(|key| key.stored()).collect(),
+            slots: keys.iter().map(|key| (key.stored(), ())).collect(),
             multipliers: P::MULTIPLIERS,
         };
         Some((result, order))
     }
 
+    /// Puts a value next to each key.
+    fn with_values<V>(self, values: Box<[V]>) -> PackedIndex<P, V> {
+        assert_eq!(self.slots.len(), values.len(), "every key must have a value");
+        PackedIndex {
+            displacements: self.displacements,
+            tags: self.tags,
+            slots: self.slots.iter().zip(values).map(|(slot, value)| (slot.0, value)).collect(),
+            multipliers: self.multipliers,
+        }
+    }
+}
+
+impl<V> PackedIndex<Compact, V> {
+    /// Creates an index which also contains the values.
+    ///
+    /// Also returns the keys in the order of the slots. Gives the entries back if the keys aren't suitable.
+    #[expect(clippy::type_complexity, reason = "It's only used once")]
+    pub(crate) fn with_keys<K>(entries: Vec<(K, V)>, bytes: impl Fn(&K) -> &[u8]) -> Result<(Self, Box<[K]>), Vec<(K, V)>> {
+        let keys: Vec<&[u8]> = entries.iter().map(|x| bytes(&x.0)).collect();
+        if keys.iter().any(|key| key.len() > MAX_COMPACT_LEN) {
+            return Err(entries);
+        }
+
+        let Some((index, order)) = PackedIndex::<Compact>::new(&keys) else {
+            return Err(entries);
+        };
+
+        let (keys, values): (Vec<K>, Vec<V>) = reorder(entries, &order).into_iter().unzip();
+        Ok((index.with_values(values.into_boxed_slice()), keys.into_boxed_slice()))
+    }
+}
+
+impl<P: PackedKey, V> PackedIndex<P, V> {
+    pub(crate) const fn slots(&self) -> &[(P::Stored, V)] {
+        &self.slots
+    }
+
+    pub(crate) const fn slots_mut(&mut self) -> &mut [(P::Stored, V)] {
+        &mut self.slots
+    }
+
+    pub(crate) fn into_slots(self) -> Box<[(P::Stored, V)]> {
+        self.slots
+    }
+
     #[inline]
     #[expect(unsafe_code, reason = "Indices are within bounds by construction")]
-    fn find(&self, key: &[u8]) -> Option<usize> {
+    pub(crate) fn find(&self, key: &[u8]) -> Option<usize> {
         let key = P::pack(key)?;
         let hash_code = key.hash_code(self.multipliers);
         let index = self.displacements.index(hash_code);
@@ -421,8 +527,8 @@ impl<P: PackedKey> PackedIndex<P> {
         }
 
         // SAFETY: There are as many packed keys as hash codes.
-        let stored = unsafe { self.keys.get_unchecked(index) };
-        branch(key.is_same(stored), index)
+        let slot = unsafe { self.slots.get_unchecked(index) };
+        branch(key.is_same(&slot.0), index)
     }
 
     #[inline(never)]
@@ -445,7 +551,7 @@ impl PackedIndex<Packed> {
         Self {
             displacements,
             tags: Box::default(),
-            keys: Box::new([unused]),
+            slots: Box::new([(unused, ())]),
             multipliers: MULTIPLIERS,
         }
     }
@@ -636,6 +742,56 @@ mod tests {
     }
 
     #[test]
+    fn compact_packing_keeps_every_byte() {
+        let stored = |key: &[u8]| Compact::pack(key).unwrap().stored();
+        for len in 0..=15_u8 {
+            let key: Vec<u8> = (0..len).map(|i| 0xF0 | i).collect();
+            assert_eq!(stored(&key)[1] >> 56, u64::from(len));
+            assert!(Compact::pack(&key).unwrap().is_same(&stored(&key)));
+            for i in 0..usize::from(len) {
+                for bit in 0..8 {
+                    let mut other = key.clone();
+                    other[i] ^= 1 << bit;
+                    assert!(!Compact::pack(&other).unwrap().is_same(&stored(&key)), "{len} {i} {bit}");
+                }
+            }
+
+            // strings which only differ in their length, including ones which are too long to be stored
+            for byte in [0, b'a', 0xFF] {
+                for other in (0..=16).filter(|other| *other != usize::from(len)) {
+                    let key = vec![byte; usize::from(len)];
+                    assert!(!Compact::pack(&vec![byte; other]).unwrap().is_same(&stored(&key)), "{len} {other}");
+                }
+            }
+        }
+
+        assert!(Compact::pack(&[0; 17]).is_none());
+    }
+
+    #[test]
+    fn keeps_values_next_to_keys() {
+        let entries = |len: usize| (0..=len).map(|len| ("a".repeat(len), len)).collect::<Vec<_>>();
+        let index = |entries: Vec<(String, usize)>| PackedIndex::with_keys(entries, |key| key.as_bytes());
+
+        let (mut index_of_15, keys) = index(entries(15)).ok().unwrap();
+        for (i, key) in keys.iter().enumerate() {
+            assert_eq!(index_of_15.find(key.as_bytes()), Some(i));
+            assert_eq!(index_of_15.slots()[i].1, key.len());
+        }
+        assert_eq!(index_of_15.find("a".repeat(16).as_bytes()), None);
+        index_of_15.slots_mut()[0].1 = 100;
+        assert_eq!(index_of_15.into_slots()[0].1, 100);
+
+        // too long, or nothing at all
+        assert_eq!(index(entries(16)).err(), Some(entries(16)));
+        assert_eq!(index(Vec::new()).err(), Some(Vec::new()));
+
+        // the same key twice never works
+        let twice = vec![(String::from("a"), 1), (String::from("a"), 2)];
+        assert_eq!(index(twice.clone()).err(), Some(twice));
+    }
+
+    #[test]
     fn wide_packing_keeps_every_byte() {
         for len in 0..=32_u8 {
             let key: Vec<u8> = (0..len).collect();
@@ -686,7 +842,7 @@ mod tests {
 
     #[test]
     fn packs_bytes_in_a_specific_way() {
-        let word = |bytes: &[u8; 4]| u64::from(u32::from_ne_bytes(*bytes));
+        let word = |bytes: &[u8; 4]| u64::from(u32::from_le_bytes(*bytes));
         let pack = |key: &str| Packed::new(key.as_bytes()).map(|x| (x.first, x.last, x.len));
         assert_eq!(pack(""), Some((0, 0, 0)));
         assert_eq!(pack("a"), Some((0x61_6161, 0, 1)));
@@ -713,9 +869,8 @@ mod tests {
         // the first half of the hash code ends up being the number of the key
         let keys: Vec<Vec<u8>> = (0..600_u64)
             .map(|i| {
-                let first = i.wrapping_mul(INVERSE).to_ne_bytes();
-                let (low, high) = if cfg!(target_endian = "little") { (0, 4) } else { (4, 0) };
-                [&first[low..low + 4], b"abcd", &first[high..high + 4], b"efgh"].concat()
+                let first = i.wrapping_mul(INVERSE).to_le_bytes();
+                [&first[..4], b"abcd", &first[4..], b"efgh"].concat()
             })
             .collect();
         let bytes: Vec<&[u8]> = keys.iter().map(Vec::as_slice).collect();

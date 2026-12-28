@@ -9,7 +9,7 @@ pub use crate::hash_tables::inline_hash_table_no_collisions::InlineHashTableNoCo
 pub(crate) use crate::hash_tables::inline_layout::{InlineLayout, MAX_INLINE_LAYOUT_KEYS, find_inline_layout};
 pub use crate::hash_tables::inline_perfect_hash_table::InlinePerfectHashTable;
 pub(crate) use crate::hash_tables::perfect_hash_table::{PerfectHashTable, reorder};
-pub(crate) use crate::hash_tables::string_index::StringIndex;
+pub(crate) use crate::hash_tables::string_index::{Compact, PackedIndex, StringIndex};
 
 mod decl_macros;
 mod displacements;

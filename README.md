@@ -252,6 +252,7 @@ The available implementation strategies are:
 
 - **Packed Strings**. When all keys are strings of at most 32 bytes, collections created at runtime keep
   a copy of each one right next to its hash table, which avoids following a pointer to compare a key.
+  With up to 15 bytes, small values are kept there as well, which saves reading the entry.
 
 - **Perfect Hashing**. Collections created at runtime, and macro-generated ones when a regular hash table would make
   some keys share a slot, use a small additional table that sends every key to a slot of its own. So there's never

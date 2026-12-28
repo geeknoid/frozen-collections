@@ -6,36 +6,142 @@ use core::slice;
 #[cfg(not(feature = "std"))]
 use alloc::boxed::Box;
 
+type PairsIter<'a, K, V> = slice::Iter<'a, (K, V)>;
+
+type PairsIterMut<'a, K, V> = slice::IterMut<'a, (K, V)>;
+
 type SplitIter<'a, K, V> = Zip<slice::Iter<'a, K>, slice::Iter<'a, V>>;
 
 // Borrows the keys mutably, even though they are never handed out like that. Otherwise, the iterator would only be `Send` for
 // keys which are `Sync`.
 type SplitIterMut<'a, K, V> = Zip<slice::IterMut<'a, K>, slice::IterMut<'a, V>>;
 
+type PairsIntoIter<K, V> = vec::IntoIter<(K, V)>;
+
 type SplitIntoIter<K, V> = Zip<vec::IntoIter<K>, vec::IntoIter<V>>;
 
-/// Iterates over either of the layouts used to store a map's entries.
+type SlotRefs<'a, V> = SlotValues<slice::Iter<'a, Slot<V>>>;
+
+type SlotRefsMut<'a, V> = SlotValues<slice::IterMut<'a, Slot<V>>>;
+
+type SlotsInto<V> = SlotValues<vec::IntoIter<Slot<V>>>;
+
+type SlotsIter<'a, K, V> = Zip<slice::Iter<'a, K>, SlotRefs<'a, V>>;
+
+type SlotsIterMut<'a, K, V> = Zip<slice::IterMut<'a, K>, SlotRefsMut<'a, V>>;
+
+type SlotsIntoIter<K, V> = Zip<vec::IntoIter<K>, SlotsInto<V>>;
+
+/// Contains a copy of a key and a value.
+type Slot<V> = ([u64; 2], V);
+
+/// Something which contains a value.
+trait IntoValue {
+    type Value;
+
+    fn into_value(self) -> Self::Value;
+}
+
+impl<V> IntoValue for Slot<V> {
+    type Value = V;
+
+    fn into_value(self) -> V {
+        self.1
+    }
+}
+
+impl<'a, V> IntoValue for &'a Slot<V> {
+    type Value = &'a V;
+
+    fn into_value(self) -> &'a V {
+        &self.1
+    }
+}
+
+impl<'a, V> IntoValue for &'a mut Slot<V> {
+    type Value = &'a mut V;
+
+    fn into_value(self) -> &'a mut V {
+        &mut self.1
+    }
+}
+
+/// Iterates over the values in slots.
+#[derive(Clone, Debug)]
+struct SlotValues<I>(I);
+
+impl<I> Iterator for SlotValues<I>
+where
+    I: Iterator<Item: IntoValue>,
+{
+    type Item = <I::Item as IntoValue>::Value;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next().map(IntoValue::into_value)
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+
+    #[inline]
+    fn fold<B, F>(self, init: B, mut f: F) -> B
+    where
+        F: FnMut(B, Self::Item) -> B,
+    {
+        self.0.fold(init, |acc, slot| f(acc, slot.into_value()))
+    }
+}
+
+impl<I> DoubleEndedIterator for SlotValues<I>
+where
+    I: DoubleEndedIterator<Item: IntoValue>,
+{
+    #[inline]
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back().map(IntoValue::into_value)
+    }
+
+    #[inline]
+    fn rfold<B, F>(self, init: B, mut f: F) -> B
+    where
+        F: FnMut(B, Self::Item) -> B,
+    {
+        self.0.rfold(init, |acc, slot| f(acc, slot.into_value()))
+    }
+}
+
+impl<I> ExactSizeIterator for SlotValues<I> where I: ExactSizeIterator<Item: IntoValue> {}
+
+/// Iterates over any of the layouts used to store a map's entries.
 ///
-/// The `map` functions turn a pair into the kind of item that `S` produces.
+/// The `map` functions turn a pair into the kind of item that `S` and `T` produce.
 #[derive(Clone)]
-enum Inner<P, S> {
+enum Inner<P, S, T = S> {
     /// Keys and values are stored together, as a slice of pairs.
     Pairs(P),
 
     /// Keys and values are stored in two parallel slices.
     Split(S),
+
+    /// Like `Split`, but there's more than just values in the second slice.
+    Slots(T),
 }
 
-impl<P, S> Inner<P, S>
+impl<P, S, T> Inner<P, S, T>
 where
     P: DoubleEndedIterator + ExactSizeIterator,
     S: DoubleEndedIterator + ExactSizeIterator,
+    T: DoubleEndedIterator<Item = S::Item> + ExactSizeIterator,
 {
     #[inline]
     fn next(&mut self, map: impl FnOnce(P::Item) -> S::Item) -> Option<S::Item> {
         match self {
             Self::Pairs(iter) => iter.next().map(map),
             Self::Split(iter) => iter.next(),
+            Self::Slots(iter) => iter.next(),
         }
     }
 
@@ -44,6 +150,7 @@ where
         match self {
             Self::Pairs(iter) => iter.next_back().map(map),
             Self::Split(iter) => iter.next_back(),
+            Self::Slots(iter) => iter.next_back(),
         }
     }
 
@@ -52,6 +159,7 @@ where
         match self {
             Self::Pairs(iter) => iter.size_hint(),
             Self::Split(iter) => iter.size_hint(),
+            Self::Slots(iter) => iter.size_hint(),
         }
     }
 
@@ -60,6 +168,7 @@ where
         match self {
             Self::Pairs(iter) => iter.len(),
             Self::Split(iter) => iter.len(),
+            Self::Slots(iter) => iter.len(),
         }
     }
 
@@ -68,6 +177,7 @@ where
         match self {
             Self::Pairs(iter) => iter.count(),
             Self::Split(iter) => iter.count(),
+            Self::Slots(iter) => iter.count(),
         }
     }
 
@@ -76,6 +186,7 @@ where
         match self {
             Self::Pairs(iter) => iter.fold(init, |acc, entry| f(acc, map(entry))),
             Self::Split(iter) => iter.fold(init, f),
+            Self::Slots(iter) => iter.fold(init, f),
         }
     }
 
@@ -84,26 +195,29 @@ where
         match self {
             Self::Pairs(iter) => iter.rfold(init, |acc, entry| f(acc, map(entry))),
             Self::Split(iter) => iter.rfold(init, f),
+            Self::Slots(iter) => iter.rfold(init, f),
         }
     }
 }
 
-impl<P, S> Debug for Inner<P, S>
+impl<P, S, T> Debug for Inner<P, S, T>
 where
     P: Debug,
     S: Debug,
+    T: Debug,
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Pairs(iter) => iter.fmt(f),
             Self::Split(iter) => iter.fmt(f),
+            Self::Slots(iter) => iter.fmt(f),
         }
     }
 }
 
 /// An iterator over the entries of a map.
 pub struct Iter<'a, K, V> {
-    inner: Inner<slice::Iter<'a, (K, V)>, SplitIter<'a, K, V>>,
+    inner: Inner<PairsIter<'a, K, V>, SplitIter<'a, K, V>, SlotsIter<'a, K, V>>,
 }
 
 impl<'a, K, V> Iter<'a, K, V> {
@@ -116,6 +230,12 @@ impl<'a, K, V> Iter<'a, K, V> {
     pub(crate) fn split(keys: &'a [K], values: &'a [V]) -> Self {
         Self {
             inner: Inner::Split(keys.iter().zip(values)),
+        }
+    }
+
+    pub(crate) fn slots(keys: &'a [K], slots: &'a [Slot<V>]) -> Self {
+        Self {
+            inner: Inner::Slots(keys.iter().zip(SlotValues(slots.iter()))),
         }
     }
 }
@@ -182,7 +302,7 @@ where
 
 /// An iterator over the entries of a map providing mutable values.
 pub struct IterMut<'a, K, V> {
-    inner: Inner<slice::IterMut<'a, (K, V)>, SplitIterMut<'a, K, V>>,
+    inner: Inner<PairsIterMut<'a, K, V>, SplitIterMut<'a, K, V>, SlotsIterMut<'a, K, V>>,
 }
 
 impl<'a, K, V> IterMut<'a, K, V> {
@@ -195,6 +315,12 @@ impl<'a, K, V> IterMut<'a, K, V> {
     pub(crate) fn split(keys: &'a mut [K], values: &'a mut [V]) -> Self {
         Self {
             inner: Inner::Split(keys.iter_mut().zip(values)),
+        }
+    }
+
+    pub(crate) fn slots(keys: &'a mut [K], slots: &'a mut [Slot<V>]) -> Self {
+        Self {
+            inner: Inner::Slots(keys.iter_mut().zip(SlotValues(slots.iter_mut()))),
         }
     }
 }
@@ -346,7 +472,7 @@ where
 
 /// An iterator over the values of a map.
 pub struct Values<'a, K, V> {
-    inner: Inner<slice::Iter<'a, (K, V)>, slice::Iter<'a, V>>,
+    inner: Inner<slice::Iter<'a, (K, V)>, slice::Iter<'a, V>, SlotRefs<'a, V>>,
 }
 
 impl<'a, K, V> Values<'a, K, V> {
@@ -360,6 +486,12 @@ impl<'a, K, V> Values<'a, K, V> {
     pub(crate) fn split(values: &'a [V]) -> Self {
         Self {
             inner: Inner::Split(values.iter()),
+        }
+    }
+
+    pub(crate) fn slots(slots: &'a [Slot<V>]) -> Self {
+        Self {
+            inner: Inner::Slots(SlotValues(slots.iter())),
         }
     }
 }
@@ -425,7 +557,7 @@ where
 
 /// An iterator over the mutable values of a map.
 pub struct ValuesMut<'a, K, V> {
-    inner: Inner<slice::IterMut<'a, (K, V)>, slice::IterMut<'a, V>>,
+    inner: Inner<slice::IterMut<'a, (K, V)>, slice::IterMut<'a, V>, SlotRefsMut<'a, V>>,
 }
 
 impl<'a, K, V> ValuesMut<'a, K, V> {
@@ -438,6 +570,12 @@ impl<'a, K, V> ValuesMut<'a, K, V> {
     pub(crate) fn split(values: &'a mut [V]) -> Self {
         Self {
             inner: Inner::Split(values.iter_mut()),
+        }
+    }
+
+    pub(crate) fn slots(slots: &'a mut [Slot<V>]) -> Self {
+        Self {
+            inner: Inner::Slots(SlotValues(slots.iter_mut())),
         }
     }
 }
@@ -498,7 +636,7 @@ where
 
 /// A consuming iterator over the entries in a map.
 pub struct IntoIter<K, V> {
-    inner: Inner<vec::IntoIter<(K, V)>, SplitIntoIter<K, V>>,
+    inner: Inner<PairsIntoIter<K, V>, SplitIntoIter<K, V>, SlotsIntoIter<K, V>>,
 }
 
 impl<K, V> IntoIter<K, V> {
@@ -511,6 +649,12 @@ impl<K, V> IntoIter<K, V> {
     pub(crate) fn split(keys: Box<[K]>, values: Box<[V]>) -> Self {
         Self {
             inner: Inner::Split(keys.into_vec().into_iter().zip(values.into_vec())),
+        }
+    }
+
+    pub(crate) fn slots(keys: Box<[K]>, slots: Box<[Slot<V>]>) -> Self {
+        Self {
+            inner: Inner::Slots(keys.into_vec().into_iter().zip(SlotValues(slots.into_vec().into_iter()))),
         }
     }
 }
@@ -636,7 +780,7 @@ impl<K, V> FusedIterator for IntoKeys<K, V> {}
 /// A consuming iterator over the values in a map.
 #[derive(Debug)]
 pub struct IntoValues<K, V> {
-    inner: Inner<vec::IntoIter<(K, V)>, vec::IntoIter<V>>,
+    inner: Inner<vec::IntoIter<(K, V)>, vec::IntoIter<V>, SlotsInto<V>>,
 }
 
 impl<K, V> IntoValues<K, V> {
@@ -649,6 +793,12 @@ impl<K, V> IntoValues<K, V> {
     pub(crate) fn split(values: Box<[V]>) -> Self {
         Self {
             inner: Inner::Split(values.into_vec().into_iter()),
+        }
+    }
+
+    pub(crate) fn slots(slots: Box<[Slot<V>]>) -> Self {
+        Self {
+            inner: Inner::Slots(SlotValues(slots.into_vec().into_iter())),
         }
     }
 }
@@ -1458,5 +1608,41 @@ mod tests {
         check_split!(IntoIter::split(keys(), values()), ("Alice", 1), ("Bob", 2), ("Sandy", 3));
         check_split!(IntoKeys::<_, i32>::split(keys()), "Alice", "Bob", "Sandy");
         check_split!(IntoValues::<&str, _>::split(values()), 1, 2, 3);
+    }
+
+    #[test]
+    fn slot_iterators() {
+        let mut keys = ["Alice", "Bob", "Sandy"];
+        let mut slots = [([7; 2], 1), ([8; 2], 2), ([9; 2], 3)];
+
+        check_split!(Iter::slots(&keys, &slots), (&"Alice", &1), (&"Bob", &2), (&"Sandy", &3));
+        check_split!(Iter::slots(&keys, &slots).clone(), (&"Alice", &1), (&"Bob", &2), (&"Sandy", &3));
+        check_split!(Values::<&str, _>::slots(&slots), &1, &2, &3);
+        assert_eq!(
+            format!("{:?}", Iter::slots(&keys, &slots)),
+            r#"[("Alice", 1), ("Bob", 2), ("Sandy", 3)]"#
+        );
+        assert_eq!(format!("{:?}", Values::<&str, _>::slots(&slots)), "[1, 2, 3]");
+
+        check_split!(
+            IterMut::slots(&mut keys, &mut slots),
+            (&"Alice", &mut 1),
+            (&"Bob", &mut 2),
+            (&"Sandy", &mut 3)
+        );
+        check_split!(ValuesMut::<&str, _>::slots(&mut slots), &mut 1, &mut 2, &mut 3);
+
+        for (_, v) in IterMut::slots(&mut keys, &mut slots) {
+            *v += 1;
+        }
+
+        for v in ValuesMut::<&str, _>::slots(&mut slots) {
+            *v *= 10;
+        }
+
+        let slots = || Box::from(slots);
+        assert_ne!(format!("{:?}", ValuesMut::<&str, _>::slots(&mut slots())), "");
+        check_split!(IntoIter::slots(Box::from(keys), slots()), ("Alice", 20), ("Bob", 30), ("Sandy", 40));
+        check_split!(IntoValues::<&str, _>::slots(slots()), 20, 30, 40);
     }
 }
