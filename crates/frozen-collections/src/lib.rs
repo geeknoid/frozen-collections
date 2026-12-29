@@ -266,6 +266,10 @@ pub use frozen_collections_core::CompactString;
 #[doc(hidden)]
 pub use frozen_collections_core::__vec;
 
+#[cfg(feature = "macros")]
+#[doc(hidden)]
+pub use frozen_collections_core::traits::lowest_discriminant as __lowest_discriminant;
+
 /// Creates an efficient map with a fixed set of hashable keys.
 ///
 /// The concrete type used to implement the map is based on an analysis of the input you
@@ -1195,17 +1199,52 @@ pub use frozen_collections_macros::fz_case_insensitive_ascii_string_map;
 #[cfg(feature = "macros")]
 pub use frozen_collections_macros::fz_case_insensitive_ascii_string_set;
 
-/// Implements the `Scalar` trait for an enum.
+/// Implements the `Scalar` trait for an enum, or for a struct which wraps another scalar.
 ///
-/// Implementing the `Scalar` trait for an enum allows you to use the enum with the [`fz_scalar_map`]
-/// and [`fz_scalar_set`] macros. The `Scalar` macro can only be used with enums that only include
-/// unit variants without explicit discriminants.
+/// Implementing the `Scalar` trait for a type allows you to use the type with [`FzScalarMap`], [`FzScalarSet`],
+/// and the [`fz_scalar_map`] and [`fz_scalar_set`] macros. The `Scalar` macro can be used with:
+///
+/// - Enums that only include unit variants. The variants can have explicit discriminants. As these should be in
+///   the same order as the values, derive `Ord` rather than implementing it yourself for the best performance.
+///
+/// - Structs with exactly one field, whose type implements `Scalar`. Lookups are as fast as with the field itself.
+///
+/// ```
+/// use frozen_collections::*;
+///
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy, Debug)]
+/// enum Status {
+///     Ok = 200,
+///     NotFound = 404,
+///     InternalError = 500,
+/// }
+///
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy, Debug)]
+/// struct UserId(u32);
+///
+/// let messages = fz_scalar_map!({
+///     Status::Ok: "All good",
+///     Status::NotFound: "Nothing here",
+///     Status::InternalError: "Our fault",
+/// });
+/// assert_eq!(messages.get(&Status::NotFound), Some(&"Nothing here"));
+///
+/// let names = FzScalarMap::from([(UserId(17), "Alice"), (UserId(42), "Bob")]);
+/// assert_eq!(names.get(&UserId(42)), Some(&"Bob"));
+/// ```
 ///
 /// ```compile_fail
 /// use frozen_collections::Scalar;
 ///
-/// #[derive(Scalar)]
-/// struct NotAnEnum;
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy)]
+/// struct NoField;
+/// ```
+///
+/// ```compile_fail
+/// use frozen_collections::Scalar;
+///
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy)]
+/// struct NotWrappingScalar(&'static str);
 /// ```
 ///
 /// ```compile_fail
@@ -1218,7 +1257,7 @@ pub use frozen_collections_macros::fz_case_insensitive_ascii_string_set;
 /// ```compile_fail
 /// use frozen_collections::Scalar;
 ///
-/// #[derive(Scalar)]
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy)]
 /// enum NonUnitVariant {
 ///     A(i32),
 /// }
@@ -1227,10 +1266,14 @@ pub use frozen_collections_macros::fz_case_insensitive_ascii_string_set;
 /// ```compile_fail
 /// use frozen_collections::Scalar;
 ///
-/// #[derive(Scalar)]
-/// enum ExplicitDiscriminant {
-///     A = 1,
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy)]
+/// #[repr(i128)]
+/// enum TooFarApart {
+///     A = 0,
+///     B = 1 << 64,
 /// }
+///
+/// let _ = TooFarApart::A.index();
 /// ```
 ///
 /// ```compile_fail

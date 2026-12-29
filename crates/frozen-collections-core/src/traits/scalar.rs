@@ -23,6 +23,37 @@ pub trait Scalar: Ord + Clone + Copy {
     fn index(&self) -> usize;
 }
 
+/// Returns the lowest of an enum's discriminants, for use by the `Scalar` derive macro.
+///
+/// # Panics
+///
+/// Panics if the distance between the lowest and highest discriminants doesn't fit in a `usize`.
+#[doc(hidden)]
+#[must_use]
+pub const fn lowest_discriminant(discriminants: &[i128]) -> i128 {
+    let mut lowest = discriminants[0];
+    let mut highest = lowest;
+
+    let mut i = 1;
+    while i < discriminants.len() {
+        let discriminant = discriminants[i];
+        if discriminant < lowest {
+            lowest = discriminant;
+        }
+        if discriminant > highest {
+            highest = discriminant;
+        }
+        i += 1;
+    }
+
+    assert!(
+        highest.abs_diff(lowest) <= usize::MAX as u128,
+        "the enum's discriminants are too far apart for Scalar"
+    );
+
+    lowest
+}
+
 macro_rules! impl_unsigned_scalar {
     ($($t:ty),*) => {
         $(
@@ -122,6 +153,21 @@ mod tests {
             assert!(!i32::TARGET_DEPENDENT_INDEX && !NonZeroI32::TARGET_DEPENDENT_INDEX);
             assert!(!char::TARGET_DEPENDENT_INDEX);
         }
+    }
+
+    #[test]
+    fn lowest_discriminant_is_found_anywhere() {
+        assert_eq!(lowest_discriminant(&[7]), 7);
+        assert_eq!(lowest_discriminant(&[-3, 0, 9]), -3);
+        assert_eq!(lowest_discriminant(&[5, -8, 9]), -8);
+        assert_eq!(lowest_discriminant(&[9, 5, 2]), 2);
+        assert_eq!(lowest_discriminant(&[4, 4 + usize::MAX as i128]), 4);
+    }
+
+    #[test]
+    #[should_panic(expected = "too far apart")]
+    fn discriminants_must_not_be_too_far_apart() {
+        _ = lowest_discriminant(&[0, usize::MAX as i128, -1]);
     }
 
     #[test]

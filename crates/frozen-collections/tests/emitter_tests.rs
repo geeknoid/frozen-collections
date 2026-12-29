@@ -587,3 +587,41 @@ fn emit_string_map_static_compact_string() {
     );
     assert!(tokens.contains("STATIC_MAP"));
 }
+
+#[cfg(feature = "macros")]
+#[test]
+fn emit_scalar_set_with_derived_scalars() {
+    use frozen_collections::Scalar;
+
+    #[derive(Scalar, Copy, Ord, PartialOrd, Eq, PartialEq, Clone)]
+    struct Id(u32);
+
+    #[derive(Scalar, Copy, Ord, PartialOrd, Eq, PartialEq, Clone)]
+    enum Code {
+        A = -5,
+        B = -4,
+        C = -3,
+    }
+
+    #[derive(Scalar, Copy, Ord, PartialOrd, Eq, PartialEq, Clone)]
+    #[expect(clippy::enum_clike_unportable_variant, reason = "Testing the extremes")]
+    enum Limit {
+        Low = isize::MIN,
+        High = isize::MIN + 1,
+    }
+
+    fn emit<K: Scalar>(keys: &[K]) -> String {
+        let entries = keys.iter().map(|&key| CollectionEntry::set_entry(key, parse_quote!(KEY))).collect();
+        CollectionEmitter::new(&parse_quote!(Key))
+            .emit_scalar_collection(entries)
+            .unwrap()
+            .to_string()
+    }
+
+    assert!(emit(&[Id(3), Id(1), Id(2)]).contains("InlineDenseScalarLookupSet"));
+    assert!(emit(&[Id(3), Id(1), Id(9)]).contains("InlineSparseScalarLookupSet"));
+    assert!(emit(&[Code::A, Code::B, Code::C]).contains("InlineDenseScalarLookupSet"));
+
+    // The distance between these could be different on the target, so they can't use lookup tables.
+    assert!(emit(&[Limit::Low, Limit::High]).contains("InlineScanSet"));
+}

@@ -30,16 +30,73 @@ mod derive_scalar_macro {
     }
 
     #[test]
-    fn only_with_enums() {
+    fn only_with_enums_and_structs() {
         let r = derive_scalar_macro(quote!(
-            struct Color {
-                red: i32,
-                green: i32,
-                blue: i32,
+            union Color {
+                rgb: u32,
             }
         ));
 
-        assert_eq!("Scalar can only be used with enums", r.unwrap_err().to_string());
+        assert_eq!("Scalar can only be used with enums and structs", r.unwrap_err().to_string());
+    }
+
+    #[test]
+    fn only_structs_with_one_field() {
+        for tokens in [
+            quote!(
+                struct Color;
+            ),
+            quote!(
+                struct Color {}
+            ),
+            quote!(
+                struct Color(u8, u8);
+            ),
+            quote!(
+                struct Color {
+                    red: i32,
+                    green: i32,
+                    blue: i32,
+                }
+            ),
+        ] {
+            assert_eq!(
+                "Scalar can only be used with structs that have exactly one field",
+                derive_scalar_macro(tokens).unwrap_err().to_string()
+            );
+        }
+    }
+
+    #[test]
+    fn structs_use_the_index_of_their_field() {
+        let tuple = derive_scalar_macro(quote!(
+            struct Id(u32);
+        ));
+        assert!(tuple.unwrap().to_string().contains(":: index (& self . 0)"));
+
+        let named = derive_scalar_macro(quote!(
+            struct Id {
+                value: u32,
+            }
+        ));
+        assert!(named.unwrap().to_string().contains(":: index (& self . value)"));
+    }
+
+    #[test]
+    fn only_generic_structs_get_bounds() {
+        let plain = derive_scalar_macro(quote!(
+            struct Id(u32);
+        ));
+        assert!(!plain.unwrap().to_string().contains("where"));
+
+        let generic = derive_scalar_macro(quote!(
+            struct Id<T: Copy>(T);
+        ));
+        assert!(
+            generic.unwrap().to_string().contains(
+                "for Id < T > where T : :: frozen_collections :: Scalar , Self : :: core :: cmp :: Ord + :: core :: marker :: Copy"
+            )
+        );
     }
 
     #[test]
@@ -68,19 +125,53 @@ mod derive_scalar_macro {
     }
 
     #[test]
-    fn no_explicit_discriminants() {
-        let r = derive_scalar_macro(quote!(
-            enum Color {
-                Red,
-                Green = 2,
-                Blue,
-            }
-        ));
+    fn discriminants_which_may_depend_on_the_target() {
+        for (discriminant, expected) in [
+            (quote!(2), false),
+            (quote!(-2), false),
+            (quote!(1 << (3 + 1)), false),
+            (quote!(b'A' as isize), false),
+            (quote!(isize::MAX), true),
+            (quote!(-LIMIT), true),
+            (quote!(!0), true),
+            (quote!(1 << SHIFT), true),
+            (quote!(SHIFT << 1), true),
+            (quote!((LIMIT)), true),
+            (quote!(LIMIT as isize), true),
+            (quote!(size_of::<usize>()), true),
+        ] {
+            let tokens = derive_scalar_macro(quote!(
+                enum Color {
+                    Red,
+                    Green = #discriminant,
+                    Blue = 100,
+                }
+            ))
+            .unwrap()
+            .to_string();
 
-        assert_eq!(
-            "Scalar can only be used with enums that do not have explicit discriminants",
-            r.unwrap_err().to_string()
-        );
+            assert!(
+                tokens.contains(&format!("TARGET_DEPENDENT_INDEX : bool = {expected}")),
+                "{discriminant}: {tokens}"
+            );
+        }
+    }
+
+    #[test]
+    fn grouped_discriminants() {
+        // This is how discriminants look when they come from a macro's arguments.
+        for (discriminant, expected) in [(quote!(2), false), (quote!(LIMIT), true)] {
+            let group = proc_macro2::Group::new(proc_macro2::Delimiter::None, discriminant);
+            let tokens = derive_scalar_macro(quote!(
+                enum Color {
+                    Red = #group,
+                }
+            ))
+            .unwrap()
+            .to_string();
+
+            assert!(tokens.contains(&format!("TARGET_DEPENDENT_INDEX : bool = {expected}")), "{tokens}");
+        }
     }
 }
 

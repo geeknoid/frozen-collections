@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The `Scalar` derive macro now supports enums with explicit discriminants, such as status codes, and structs which wrap a single scalar, such as `struct UserId(u32)`. Lookups with such structs are as fast as with the wrapped value.
+
 ## 0.11.0 - 2026-12-28
 
 ### Added
