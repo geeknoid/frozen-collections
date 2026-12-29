@@ -1,4 +1,3 @@
-use crate::macros::processor::declared_scalar_type;
 use proc_macro2::{Ident, TokenStream};
 use quote::quote;
 use syn::punctuated::Punctuated;
@@ -140,7 +139,7 @@ fn struct_body<'a>(name: &Ident, data: &'a DataStruct) -> syn::Result<(TokenStre
 /// Whether a discriminant is known to have the same value on all targets, as opposed to something like `usize::MAX`.
 ///
 /// Discriminants are of type `isize` by default. Most calculations which overflow on a 32-bit target don't compile there, but shifts
-/// and casts silently drop bits instead.
+/// and casts silently drop bits instead. Casts can also involve aliases of different types.
 fn is_same_on_all_targets(discriminant: &Expr) -> bool {
     match discriminant {
         Expr::Lit(_) => true,
@@ -149,11 +148,6 @@ fn is_same_on_all_targets(discriminant: &Expr) -> bool {
         Expr::Binary(binary) => is_same_on_all_targets(&binary.left) && is_same_on_all_targets(&binary.right),
         Expr::Paren(paren) => is_same_on_all_targets(&paren.expr),
         Expr::Group(group) => is_same_on_all_targets(&group.expr),
-        Expr::Cast(cast) => {
-            // other types may be aliases, which could be different on each target
-            matches!(&*cast.expr, Expr::Lit(literal) if matches!(literal.lit, Lit::Byte(_) | Lit::Char(_)))
-                && declared_scalar_type(&cast.ty).is_some()
-        }
         _ => false,
     }
 }
