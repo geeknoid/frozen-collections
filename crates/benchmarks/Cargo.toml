@@ -12,6 +12,7 @@ foldhash = { workspace = true }
 frozen-collections = { workspace = true, features = ["std", "macros", "emit", "compact_str"] }
 metabench = { workspace = true }
 syn = { workspace = true }
+uncased = { workspace = true }
 
 [lints]
 workspace = true

@@ -44,15 +44,17 @@ See [BENCHMARKS.md](./BENCHMARKS.md) for current benchmark numbers.
 ## Handling Compile-Time Data
 
 If you know the keys and values that will be in your collection at compile time, you can use
-one of eight macros to create frozen collections:
+one of ten macros to create frozen collections:
 [`fz_hash_map!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_hash_map.html),
 [`fz_ordered_map!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_ordered_map.html),
 [`fz_scalar_map!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_scalar_map.html),
 [`fz_string_map!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_string_map.html),
+[`fz_case_insensitive_ascii_string_map!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_case_insensitive_ascii_string_map.html),
 [`fz_hash_set!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_hash_set.html),
 [`fz_ordered_set!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_ordered_set.html),
-[`fz_scalar_set!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_scalar_set.html), or
-[`fz_string_set!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_string_set.html).
+[`fz_scalar_set!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_scalar_set.html),
+[`fz_string_set!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_string_set.html), or
+[`fz_case_insensitive_ascii_string_set!`](https://docs.rs/frozen-collections/latest/frozen_collections/macro.fz_case_insensitive_ascii_string_set.html).
 These macros analyze the data you provide
 and return a custom implementation type optimized for the data. All the
 possible types implement the
@@ -168,10 +170,12 @@ you use the dedicated map and collection types to hold your data:
 [`FzOrderedMap`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzOrderedMap.html),
 [`FzScalarMap`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzScalarMap.html),
 [`FzStringMap`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzStringMap.html),
+[`FzCaseInsensitiveAsciiStringMap`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzCaseInsensitiveAsciiStringMap.html),
 [`FzHashSet`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzHashSet.html),
 [`FzOrderedSet`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzOrderedSet.html),
-[`FzScalarSet`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzScalarSet.html), or
-[`FzStringSet`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzStringSet.html).
+[`FzScalarSet`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzScalarSet.html),
+[`FzStringSet`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzStringSet.html), or
+[`FzCaseInsensitiveAsciiStringSet`](https://docs.rs/frozen-collections/latest/frozen_collections/struct.FzCaseInsensitiveAsciiStringSet.html).
 These
 types analyze the data you provide at runtime and determine the best strategy to handle your
 data dynamically.

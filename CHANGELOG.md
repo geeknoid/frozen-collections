@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 - 2026-12-28
+
+### Added
+
+- Added `FzCaseInsensitiveAsciiStringMap` and `FzCaseInsensitiveAsciiStringSet`, whose lookups ignore the case of the letters `A` to `Z`. They find keys such as HTTP headers however they're written, without first having to convert them to lowercase.
+- Added the `fz_case_insensitive_ascii_string_map!` and `fz_case_insensitive_ascii_string_set!` macros, and `CollectionEmitter::emit_case_insensitive_ascii_string_collection`, which generate such maps and sets at compile time.
+
 ## 0.10.0 - 2026-12-28
 
 ### Added

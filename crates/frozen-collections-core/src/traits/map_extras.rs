@@ -52,7 +52,7 @@ where
     }
 
     fn get_disjoint_mut<const N: usize>(&mut self, keys: [&Q; N]) -> [Option<&mut V>; N] {
-        if has_duplicates(&keys) {
+        if has_duplicates(&keys, |a, b| a == b) {
             // #[gamma::skip(stmt.delete_call, tag = "equivalent", reason = "cold() is an empty branch-prediction hint with no observable behavior")]
             cold();
             #[expect(

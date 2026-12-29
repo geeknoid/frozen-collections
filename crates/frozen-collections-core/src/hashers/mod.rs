@@ -3,6 +3,8 @@
 pub use crate::hashers::bridge_hasher::BridgeHasher;
 pub(crate) use crate::hashers::byte_slice_hash::hash_byte_slice;
 pub use crate::hashers::bytes_hasher::BytesHasher;
+pub use crate::hashers::case_insensitive_hasher::{CaseInsensitiveHasher, CaseInsensitiveState};
+pub use crate::hashers::case_insensitive_keys::CaseInsensitiveKeys;
 pub use crate::hashers::inline_byte_positions_hasher::InlineBytePositionsHasher;
 pub use crate::hashers::inline_left_range_hasher::InlineLeftRangeHasher;
 pub use crate::hashers::inline_right_range_hasher::InlineRightRangeHasher;
@@ -20,6 +22,8 @@ pub use crate::hashers::stable_state::{StableHasher, StableState};
 mod bridge_hasher;
 mod byte_slice_hash;
 mod bytes_hasher;
+mod case_insensitive_hasher;
+mod case_insensitive_keys;
 mod inline_byte_positions_hasher;
 mod inline_left_range_hasher;
 mod inline_right_range_hasher;

@@ -343,7 +343,7 @@ macro_rules! get_disjoint_mut_funcs {
         where
             Q: ?Sized + Eq + Comparable<K>,
         {
-            get_disjoint_mut_funcs!(@safe_body, self, keys, &mut self.values,);
+            get_disjoint_mut_funcs!(@safe_body, self, keys, |a, b| a == b, &mut self.values,);
         }
 
         #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]
@@ -362,7 +362,7 @@ macro_rules! get_disjoint_mut_funcs {
         where
             Q: Eq + Comparable<K> + Scalar,
         {
-            get_disjoint_mut_funcs!(@safe_body, self, keys, &mut self.entries, .1);
+            get_disjoint_mut_funcs!(@safe_body, self, keys, |a, b| a == b, &mut self.entries, .1);
         }
 
         #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]
@@ -375,8 +375,8 @@ macro_rules! get_disjoint_mut_funcs {
         }
     };
 
-    (@safe_body, $self:ident, $keys:ident, $entries:expr, $($field:tt)*) => {
-        if crate::utils::has_duplicates(&$keys) {
+    (@safe_body, $self:ident, $keys:ident, $same:expr, $entries:expr, $($field:tt)*) => {
+        if crate::utils::has_duplicates(&$keys, $same) {
             crate::utils::cold();
             panic!("duplicate keys found");
         }
@@ -547,7 +547,7 @@ macro_rules! hash_primary_funcs {
             Q: ?Sized + Eq + Equivalent<K>,
             H: KeyEq<Q, K>,
         {
-            get_disjoint_mut_funcs!(@safe_body, self, keys, self.entries.entries_mut(), .1);
+            get_disjoint_mut_funcs!(@safe_body, self, keys, |a, b| self.hasher.same_lookups(a, b), self.entries.entries_mut(), .1);
         }
 
         #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]
@@ -904,7 +904,7 @@ macro_rules! scan_primary_funcs {
         where
             Q: ?Sized + Eq + Equivalent<K>,
         {
-            get_disjoint_mut_funcs!(@safe_body, self, keys, &mut self.entries, .1);
+            get_disjoint_mut_funcs!(@safe_body, self, keys, |a, b| a == b, &mut self.entries, .1);
         }
 
         #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]

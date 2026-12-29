@@ -11,6 +11,15 @@ where
 {
     /// Returns whether the lookup key is equivalent to the stored key.
     fn key_eq(&self, lookup: &Q, stored: &K) -> bool;
+
+    /// Returns whether two lookup keys count as the same, whether or not there is such a stored key.
+    #[inline]
+    fn same_lookups(&self, a: &Q, b: &Q) -> bool
+    where
+        Q: Eq,
+    {
+        a == b
+    }
 }
 
 /// Implements [`KeyEq`] in terms of [`Equivalent`](equivalent::Equivalent), for hashers without a specialized comparison.

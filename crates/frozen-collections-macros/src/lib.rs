@@ -67,9 +67,27 @@ pub fn fz_string_map(item: TokenStream) -> TokenStream {
 
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[proc_macro]
+pub fn fz_case_insensitive_ascii_string_map(item: TokenStream) -> TokenStream {
+    MACRO_OPTIONS
+        .fz_case_insensitive_ascii_string_map(TokenStream2::from(item))
+        .unwrap_or_else(|error| error.to_compile_error())
+        .into()
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+#[proc_macro]
 pub fn fz_string_set(item: TokenStream) -> TokenStream {
     MACRO_OPTIONS
         .fz_string_set(TokenStream2::from(item))
+        .unwrap_or_else(|error| error.to_compile_error())
+        .into()
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+#[proc_macro]
+pub fn fz_case_insensitive_ascii_string_set(item: TokenStream) -> TokenStream {
+    MACRO_OPTIONS
+        .fz_case_insensitive_ascii_string_set(TokenStream2::from(item))
         .unwrap_or_else(|error| error.to_compile_error())
         .into()
 }

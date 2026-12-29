@@ -81,6 +81,8 @@ const ORDERED: &[&str] = &["BTreeMap", "FzOrderedMap"];
 
 const STRING_MACRO: &[&str] = &["HashMap", FOLDHASH, "FzStringMap", "fz_string_map!"];
 
+const UNCASED: &str = "HashMap<Uncased> + foldhash";
+
 const fn runtime(
     group: &'static str,
     title: &'static str,
@@ -164,6 +166,20 @@ const SECTIONS: &[Section] = &[
                 &[61],
                 STRING_MACRO,
             ),
+            Suite {
+                group: "case_insensitive_http_headers",
+                title: "Case-Insensitive HTTP Headers",
+                description: "The same headers, written like `Content-Type`, in maps which ignore case. Half of the lookups use lowercase, a quarter uppercase, and the others the original spelling.",
+                sizes: &[61],
+                hits: HITS,
+                baseline: UNCASED,
+                variants: &[
+                    "HashMap<Uncased>",
+                    UNCASED,
+                    "FzCaseInsensitiveAsciiStringMap",
+                    "fz_case_insensitive_ascii_string_map!",
+                ],
+            },
             literal(
                 "country_codes",
                 "Country Codes",
@@ -739,6 +755,8 @@ hardly change between runs, which makes them good at showing whether the code it
 wrongly predicted branches or of waiting for memory, so a map can execute more instructions and still be faster.
 - **Difference** compares the **time** to that of the baseline. For example, -25% means that a lookup takes a quarter less time, \
 and +100% means that it takes twice as long. The baseline is `HashMap` with the `foldhash` hasher, or `BTreeMap` for ordered maps. \
+Maps which ignore case are compared to a `HashMap` with keys from the \
+[`uncased`](https://crates.io/crates/uncased) crate, which accept strings of any case. \
 Times vary between runs, so differences \
 of less than about 10% are noise, and even larger ones can be with 100,000 entries.
 

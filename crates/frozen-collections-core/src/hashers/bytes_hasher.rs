@@ -19,6 +19,13 @@ impl<BH> BytesHasher<BH> {
     }
 }
 
+impl<BH: BuildHasher> BytesHasher<BH> {
+    #[inline]
+    pub(crate) fn hash_with<C: crate::utils::LetterCase>(&self, key: &[u8]) -> u64 {
+        C::hash(&self.bh, key)
+    }
+}
+
 impl<BH> Hasher<[u8]> for BytesHasher<BH>
 where
     BH: BuildHasher,

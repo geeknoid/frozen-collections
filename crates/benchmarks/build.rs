@@ -267,6 +267,47 @@ const STRINGS: Keys = Keys {
     ],
 };
 
+/// The keys are written like `Content-Type`, and looked up in lowercase, uppercase, or as they are.
+const CASE_INSENSITIVE: Keys = Keys {
+    ty: "String",
+    get: "CASE_INSENSITIVE_GET",
+    maps: &[
+        (
+            "HashMap<Uncased>",
+            "HashMap<Uncased<'static>, u64, RandomState>",
+            "uncased(entries).into_iter().collect()",
+        ),
+        (
+            "HashMap<Uncased> + foldhash",
+            "HashMap<Uncased<'static>, u64, FixedState>",
+            "fold_map(uncased(entries))",
+        ),
+        (
+            "FzCaseInsensitiveAsciiStringMap",
+            "FzCaseInsensitiveAsciiStringMap<Box<str>, u64, FixedState>",
+            "FzCaseInsensitiveAsciiStringMap::with_hasher(entries, HASHER)",
+        ),
+    ],
+};
+
+/// Returns Rust code which looks up `k` in a map with the given label.
+fn getter<'a>(get: &'a str, label: &str) -> &'a str {
+    match (get, label.contains("Uncased")) {
+        ("CASE_INSENSITIVE_GET", true) => "|m, k| m.get(UncasedStr::new(k))",
+        ("CASE_INSENSITIVE_GET", false) => "|m, k| m.get(k.as_str())",
+        _ => get,
+    }
+}
+
+/// Returns Rust code which makes the probes.
+fn probes(get: &str, code: String) -> String {
+    if get == "CASE_INSENSITIVE_GET" {
+        format!("mix_case({code})")
+    } else {
+        code
+    }
+}
+
 const RECORDS: Keys = Keys {
     ty: "Record",
     get: "|m, k| m.get(k)",
@@ -385,6 +426,15 @@ fn macro_columns() -> Vec<Column> {
         missing: quoted(missing),
         name: "fz_string_map",
     };
+    let titlecase = |keys: &[&str]| {
+        let titlecase = |word: &str| {
+            let (first, others) = word.split_at(1);
+            first.to_uppercase() + others
+        };
+        keys.iter()
+            .map(|key| format!("{:?}", key.split('-').map(titlecase).collect::<Vec<_>>().join("-")))
+            .collect()
+    };
     let records = |group, keys, name| Literals {
         group,
         keys,
@@ -410,6 +460,13 @@ fn macro_columns() -> Vec<Column> {
         strings("http_methods", HTTP_METHODS, OTHER_METHODS),
         strings("rust_keywords", RUST_KEYWORDS, IDENTIFIERS),
         strings("http_headers", HTTP_HEADERS, OTHER_HEADERS),
+        Literals {
+            keys: CASE_INSENSITIVE,
+            present: titlecase(HTTP_HEADERS),
+            missing: titlecase(OTHER_HEADERS),
+            name: "fz_case_insensitive_ascii_string_map",
+            ..strings("case_insensitive_http_headers", &[], &[])
+        },
         strings("country_codes", &countries, &other_codes),
         Literals {
             group: "http_status_codes",
@@ -441,7 +498,10 @@ fn macro_columns() -> Vec<Column> {
             let suffix = if ty == "String" { ".to_string()" } else { "" };
             keys.iter().map(|key| format!("{key}{suffix}")).collect::<Vec<_>>().join(", ")
         };
-        let probes = format!("make_probes(&[{}], &[{}], hit_percent)", owned(&present), owned(&missing));
+        let probes = probes(
+            get,
+            format!("make_probes(&[{}], &[{}], hit_percent)", owned(&present), owned(&missing)),
+        );
         let entries = |separator, end| {
             let entries = present.iter().zip(0..).map(|(key, value)| format!("{key}{separator} {value}{end}"));
             entries.collect::<Vec<_>>()
@@ -450,6 +510,7 @@ fn macro_columns() -> Vec<Column> {
         let sizes = vec![present.len()];
 
         for (label, map, build) in maps {
+            let get = getter(get, label);
             let map = if label.starts_with("Fz") {
                 (*map).to_string()
             } else {
@@ -483,10 +544,12 @@ fn macro_columns() -> Vec<Column> {
 
         let label = match name {
             "fz_string_map" => "fz_string_map!",
+            "fz_case_insensitive_ascii_string_map" => "fz_case_insensitive_ascii_string_map!",
             "fz_scalar_map" => "fz_scalar_map!",
             "fz_hash_map" => "fz_hash_map!",
             _ => "fz_ordered_map!",
         };
+        let get = getter(get, label);
         columns.push(Column {
             group: group.to_string(),
             label,

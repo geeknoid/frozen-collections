@@ -30,6 +30,9 @@ pub(super) struct Generator {
     /// The range of key lengths in bytes, when string keys can benefit from a specialized comparison.
     pub(super) key_length_range: Option<(usize, usize)>,
 
+    /// The range of key lengths in bytes, when the case of string keys doesn't matter.
+    pub(super) case_insensitive_key_lengths: Option<(usize, usize)>,
+
     /// The number of hash slots to use for hash tables, when known to produce no collisions.
     pub(super) num_hash_slots: Option<usize>,
 
@@ -61,6 +64,7 @@ impl Generator {
             len: Self::inject_underscores(Literal::usize_unsuffixed(len).to_token_stream()),
             gen_set: value_type.is_none(),
             key_length_range: None,
+            case_insensitive_key_lengths: None,
             num_hash_slots: None,
             perfect_layout: None,
             #[cfg(feature = "macros")]
@@ -101,6 +105,15 @@ impl Generator {
             entries,
             quote!(::frozen_collections::FzStringMap),
             quote!(::frozen_collections::FzStringSet),
+        )
+    }
+
+    #[cfg(feature = "macros")]
+    pub(super) fn gen_fz_case_insensitive_ascii_string<K>(self, entries: Vec<CollectionEntry<K>>) -> Output {
+        self.gen_fz_collection(
+            entries,
+            quote!(::frozen_collections::FzCaseInsensitiveAsciiStringMap),
+            quote!(::frozen_collections::FzCaseInsensitiveAsciiStringSet),
         )
     }
 
@@ -229,10 +242,16 @@ impl Generator {
         let key_type = &self.key_type;
         let value_type = &self.value_type;
         let len = &self.len;
-        let (hasher_type, hasher_ctor) = if let Some((min, max)) = self.key_length_range {
+        let wrapper = if let Some((min, max)) = self.case_insensitive_key_lengths {
+            Some((quote!(::frozen_collections::hashers::CaseInsensitiveKeys), min, max))
+        } else {
+            self.key_length_range
+                .map(|(min, max)| (quote!(::frozen_collections::hashers::KeyLengthRange), min, max))
+        };
+        let (hasher_type, hasher_ctor) = if let Some((wrapper, min, max)) = wrapper {
             let min = Self::inject_underscores(Literal::usize_unsuffixed(min).to_token_stream());
             let max = Self::inject_underscores(Literal::usize_unsuffixed(max).to_token_stream());
-            let wrapper = quote!(::frozen_collections::hashers::KeyLengthRange::<#min, #max, #hasher_type>);
+            let wrapper = quote!(#wrapper::<#min, #max, #hasher_type>);
             (wrapper.clone(), quote!(#wrapper::new(#hasher_ctor)))
         } else {
             (hasher_type.clone(), hasher_ctor.clone())

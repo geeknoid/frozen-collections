@@ -6,9 +6,9 @@ use crate::analyzers::{
 use crate::analyzers::{StringKeyType, analyze_string_key_type};
 use crate::emit::collection_entry::CollectionEntry;
 use crate::emit::generator::{Generator, Output, PerfectLayout};
-use crate::emit::string_hash_plan::{SEED, StringHashPlan, hash_byte_positions};
+use crate::emit::string_hash_plan::{LetterCase, SEED, StringHashPlan};
 use crate::hash_tables::find_inline_layout;
-use crate::hashers::{BridgeHasher, BytesHasher, LeftRangeHasher, LengthHasher, RightRangeHasher, ScalarHasher, StableState};
+use crate::hashers::{BridgeHasher, ScalarHasher, StableState};
 use crate::traits::{Hasher, Scalar};
 use crate::utils::{DeduppedVec, RangedEq, SortedAndDeduppedVec};
 use core::hash::Hash;
@@ -428,7 +428,30 @@ impl CollectionEmitter {
     /// # Errors
     ///
     /// This function fails if the emitter was misconfigured.
-    pub fn emit_string_collection(&self, mut entries: Vec<CollectionEntry<String>>) -> Result<TokenStream, String> {
+    pub fn emit_string_collection(&self, entries: Vec<CollectionEntry<String>>) -> Result<TokenStream, String> {
+        self.emit_strings(entries, LetterCase::Sensitive)
+    }
+
+    /// Emits a frozen string collection which ignores the case of ASCII letters.
+    ///
+    /// Only the letters `A` to `Z` are the same as `a` to `z`. Keys can contain any other characters, but those need to match exactly. Keys
+    /// which only differ by the case of these letters are duplicates, so only the last one is kept.
+    ///
+    /// If the emitter's value type has been set, this emits a map. Otherwise, it emits a set.
+    ///
+    /// # Errors
+    ///
+    /// This function fails if the emitter was misconfigured.
+    pub fn emit_case_insensitive_ascii_string_collection(&self, mut entries: Vec<CollectionEntry<String>>) -> Result<TokenStream, String> {
+        // the generated code still contains the original keys
+        for entry in &mut entries {
+            entry.key.make_ascii_lowercase();
+        }
+
+        self.emit_strings(entries, LetterCase::InsensitiveAscii)
+    }
+
+    fn emit_strings(&self, mut entries: Vec<CollectionEntry<String>>, letter_case: LetterCase) -> Result<TokenStream, String> {
         self.clean_values(&mut entries);
 
         #[cfg(feature = "compact_str")]
@@ -471,103 +494,72 @@ impl CollectionEmitter {
         let inferred_key_type = false;
 
         let key_lengths = || entries.iter().map(|x| x.key.len());
-        generator.key_length_range = key_lengths()
-            .min()
-            .zip(key_lengths().max())
-            .filter(|&(min, max)| RangedEq::select(min, max).is_some())
-            .filter(|_| inferred_key_type || is_string_type(&generator.key_type));
+        let key_length_range = key_lengths().min().zip(key_lengths().max());
+        let case_insensitive = letter_case == LetterCase::InsensitiveAscii;
+        if case_insensitive {
+            generator.case_insensitive_key_lengths = key_length_range;
+        } else {
+            generator.key_length_range = key_length_range
+                .filter(|&(min, max)| RangedEq::select(min, max).is_some())
+                .filter(|_| inferred_key_type || is_string_type(&generator.key_type));
+        }
 
-        let output = if entries.len() < 4 {
+        // scanning compares keys using `Eq`, which doesn't ignore case
+        let max_scan_entries = if case_insensitive { 0 } else { 3 };
+        let output = if entries.len() <= max_scan_entries {
             generator.gen_inline_scan(entries)
         } else {
             let key_bytes: Vec<&[u8]> = entries.iter().map(|x| x.key.as_bytes()).collect();
-            let StringHashPlan {
-                analysis,
-                positions,
-                seed,
-                num_hash_slots,
-                layout,
-            } = StringHashPlan::new(&key_bytes, SEED);
+            let mut plan = StringHashPlan::new(&key_bytes, SEED, letter_case);
+            generator.num_hash_slots = plan.num_hash_slots;
+            generator.perfect_layout = plan.layout.take().map(|layout| PerfectLayout { layout, use_tags: true });
 
-            generator.num_hash_slots = num_hash_slots;
-            generator.perfect_layout = layout.map(|layout| PerfectLayout { layout, use_tags: true });
-            let bh = StableState::with_seed(seed);
+            let usize_lit = |x| Generator::inject_underscores(Literal::usize_unsuffixed(x).to_token_stream());
+            let state_type = if case_insensitive {
+                quote!(::frozen_collections::hashers::CaseInsensitiveState)
+            } else {
+                quote!(::frozen_collections::hashers::StableState)
+            };
+            let seed = Generator::inject_underscores(plan.seed.to_token_stream());
+            let state = quote!(#state_type::with_seed(#seed));
 
-            match analysis {
+            let (hasher_type, hasher_ctor) = match &plan.analysis {
                 SliceKeyAnalysisResult::LeftHandSubslice(range) => {
-                    let hasher = LeftRangeHasher::new(bh, range.clone());
-                    let seed = Generator::inject_underscores(seed.to_token_stream());
-                    let range_start = Generator::inject_underscores(Literal::usize_unsuffixed(range.start).to_token_stream());
-                    let range_end = Generator::inject_underscores(Literal::usize_unsuffixed(range.end).to_token_stream());
-
-                    generator.gen_inline_hash(
-                        entries,
-                        &hasher,
-                        &quote! {::frozen_collections::hashers::InlineLeftRangeHasher::<#range_start, #range_end, ::frozen_collections::hashers::StableState> },
-                        &quote! {::frozen_collections::hashers::InlineLeftRangeHasher::<#range_start, #range_end, ::frozen_collections::hashers::StableState>::new(::frozen_collections::hashers::StableState::with_seed(#seed))})
+                    let (start, end) = (usize_lit(range.start), usize_lit(range.end));
+                    let ty = quote!(::frozen_collections::hashers::InlineLeftRangeHasher::<#start, #end, #state_type>);
+                    (ty.clone(), quote!(#ty::new(#state)))
                 }
 
                 SliceKeyAnalysisResult::RightHandSubslice(range) => {
-                    let hasher = RightRangeHasher::new(bh, range.clone());
-                    let seed = Generator::inject_underscores(seed.to_token_stream());
-                    let range_start = Generator::inject_underscores(Literal::usize_unsuffixed(range.start).to_token_stream());
-                    let range_end = Generator::inject_underscores(Literal::usize_unsuffixed(range.end).to_token_stream());
-
-                    generator.gen_inline_hash(
-                        entries,
-                        &hasher,
-                        &quote! {::frozen_collections::hashers::InlineRightRangeHasher::<#range_start, #range_end, ::frozen_collections::hashers::StableState> },
-                        &quote! {::frozen_collections::hashers::InlineRightRangeHasher::<#range_start, #range_end, ::frozen_collections::hashers::StableState>::new(::frozen_collections::hashers::StableState::with_seed(#seed))})
+                    let (start, end) = (usize_lit(range.start), usize_lit(range.end));
+                    let ty = quote!(::frozen_collections::hashers::InlineRightRangeHasher::<#start, #end, #state_type>);
+                    (ty.clone(), quote!(#ty::new(#state)))
                 }
 
                 SliceKeyAnalysisResult::Length => {
-                    let hasher = LengthHasher;
-
-                    generator.gen_inline_hash(
-                        entries,
-                        &hasher,
-                        &quote! { ::frozen_collections::hashers::LengthHasher },
-                        &quote! { ::frozen_collections::hashers::LengthHasher },
-                    )
+                    let ty = quote!(::frozen_collections::hashers::LengthHasher);
+                    (ty.clone(), ty)
                 }
 
                 SliceKeyAnalysisResult::General => {
-                    if let Some((positions, count, mul)) = positions {
-                        struct BytePosHasher {
-                            positions: [usize; 4],
-                            count: usize,
-                            mul: u64,
-                        }
-                        impl Hasher<String> for BytePosHasher {
-                            fn hash_one(&self, value: &String) -> u64 {
-                                hash_byte_positions(value.as_bytes(), &self.positions[..self.count], self.mul)
-                            }
-                        }
-
-                        let p0 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[0]).to_token_stream());
-                        let p1 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[1]).to_token_stream());
-                        let p2 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[2]).to_token_stream());
-                        let p3 = Generator::inject_underscores(Literal::usize_unsuffixed(positions[3]).to_token_stream());
-                        let count_lit = Generator::inject_underscores(Literal::usize_unsuffixed(count).to_token_stream());
-                        let mul_lit = Generator::inject_underscores(mul.to_token_stream());
-
-                        generator.gen_inline_hash(
-                            entries,
-                            &BytePosHasher { positions, count, mul },
-                            &quote!(::frozen_collections::hashers::InlineBytePositionsHasher::<#p0, #p1, #p2, #p3, #count_lit, #mul_lit>),
-                            &quote!(::frozen_collections::hashers::InlineBytePositionsHasher::<#p0, #p1, #p2, #p3, #count_lit, #mul_lit>),
-                        )
+                    if let Some((positions, count, mul)) = plan.positions {
+                        let positions = positions.map(usize_lit);
+                        let count = usize_lit(count);
+                        let mul = Generator::inject_underscores(mul.to_token_stream());
+                        let ignore_case = case_insensitive.then(|| quote!(, true));
+                        let ty =
+                            quote!(::frozen_collections::hashers::InlineBytePositionsHasher::<#(#positions,)* #count, #mul #ignore_case>);
+                        (ty.clone(), ty)
                     } else {
-                        let hasher = BytesHasher::new(bh);
-                        let seed = Generator::inject_underscores(seed.to_token_stream());
-
-                        generator.gen_inline_hash(entries,
-                                                  &hasher,
-                                                  &quote!(::frozen_collections::hashers::BytesHasher<::frozen_collections::hashers::StableState>),
-                                                  &quote!(::frozen_collections::hashers::BytesHasher::new(::frozen_collections::hashers::StableState::with_seed(#seed))))
+                        (
+                            quote!(::frozen_collections::hashers::BytesHasher<#state_type>),
+                            quote!(::frozen_collections::hashers::BytesHasher::new(#state)),
+                        )
                     }
                 }
-            }
+            };
+
+            generator.gen_inline_hash(entries, &plan, &hasher_type, &hasher_ctor)
         };
 
         Ok(self.postflight(output))
@@ -651,6 +643,29 @@ impl CollectionEmitter {
             generator.fz_string_ctor = FzStringCtor::FromArray;
         }
         let output = generator.gen_fz_string(entries);
+        Ok(self.postflight(output))
+    }
+
+    #[cfg(feature = "macros")]
+    pub(crate) fn emit_case_insensitive_ascii_string_collection_expr(
+        self,
+        entries: Vec<CollectionEntry<NonLiteralKey>>,
+    ) -> Result<TokenStream, String> {
+        let compact_key_type: Type = parse_quote!(::frozen_collections::CompactString);
+        let (key_type, ctor) = match (self.inferred_key_type, self.use_compact_str) {
+            (true, true) => (&compact_key_type, FzStringCtor::NewCompact),
+            (true, false) => (&self.key_type, FzStringCtor::New),
+            (false, _) => (&self.key_type, FzStringCtor::FromArray),
+        };
+
+        let mut generator = self.preflight_with_key_type(
+            // #[gamma::skip(expr.decrement, tag = "equivalent", reason = "gen_fz_collection never reads Generator.len, and callers only pass non-empty entries")]
+            // #[gamma::skip(expr.increment, tag = "equivalent", reason = "gen_fz_collection never reads Generator.len")]
+            entries.len(),
+            key_type,
+        )?;
+        generator.fz_string_ctor = ctor;
+        let output = generator.gen_fz_case_insensitive_ascii_string(entries);
         Ok(self.postflight(output))
     }
 
@@ -789,7 +804,7 @@ const SCALAR_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hashers::{InlineBytePositionsHasher, hash_byte_slice};
+    use crate::hashers::{InlineBytePositionsHasher, LeftRangeHasher, hash_byte_slice};
     #[cfg(not(feature = "std"))]
     use alloc::{format, vec};
     use syn::parse_quote;
@@ -1026,7 +1041,7 @@ mod tests {
         let str4 = str_emitter.emit_string_collection(str4_entries.clone()).unwrap().to_string();
         let expected_dedup_str = DeduppedVec::using_cmp(str4_entries, |x, y| x.key.cmp(&y.key));
         let str4_keys: Vec<&[u8]> = expected_dedup_str.iter().map(|x| x.key.as_bytes()).collect();
-        let plan = StringHashPlan::new(&str4_keys, SEED);
+        let plan = StringHashPlan::new(&str4_keys, SEED, LetterCase::Sensitive);
         let expected_seed = Generator::inject_underscores(plan.seed.to_token_stream());
         let bh = StableState::with_seed(plan.seed);
         let range = 0..1;
@@ -1131,7 +1146,8 @@ mod tests {
         _ = bad_emitter.clone().emit_hash_collection_expr(entry()).unwrap_err();
         _ = bad_emitter.clone().emit_ordered_collection_expr(entry()).unwrap_err();
         _ = bad_emitter.clone().emit_scalar_collection_expr(entry()).unwrap_err();
-        _ = bad_emitter.emit_string_collection_expr(entry()).unwrap_err();
+        _ = bad_emitter.clone().emit_string_collection_expr(entry()).unwrap_err();
+        _ = bad_emitter.emit_case_insensitive_ascii_string_collection_expr(entry()).unwrap_err();
 
         let bad_inferred = CollectionEmitter::new_with_inferred_key_type().static_instance(true);
         _ = bad_inferred.emit_string_collection_expr(entry()).unwrap_err();
@@ -1350,7 +1366,7 @@ mod tests {
 
         let dedup_str = DeduppedVec::using_cmp(string_entries, |x, y| x.key.cmp(&y.key));
         let key_bytes: Vec<&[u8]> = dedup_str.iter().map(|x| x.key.as_bytes()).collect();
-        let plan = StringHashPlan::new(&key_bytes, SEED);
+        let plan = StringHashPlan::new(&key_bytes, SEED, LetterCase::Sensitive);
         let (positions, count, bp_mul) = plan.positions.expect("scattered keys should find 4 byte positions");
         assert_eq!(positions, [1, 3, 5, 7]);
         assert_eq!(count, 4);

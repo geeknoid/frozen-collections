@@ -244,6 +244,23 @@ mod collection_emitter {
     }
 
     #[test]
+    fn test_case_insensitive_strings() {
+        let entry = |key: &str, value: i32| CollectionEntry::map_entry(key.to_string(), parse_quote!(#key), parse_quote!(#value));
+        let entries = vec![entry("GET", 11), entry("Post", 22), entry("get", 33)];
+        let emitter = CollectionEmitter::new(&parse_quote!(&'static str)).value_type(&parse_quote!(i32));
+        let map = emitter.emit_case_insensitive_ascii_string_collection(entries).unwrap().to_string();
+        assert!(map.contains("CaseInsensitiveKeys :: < 3 , 4 ,"), "{map}");
+        assert!(
+            map.contains("\"Post\"") && map.contains("\"get\"") && !map.contains("\"GET\""),
+            "{map}"
+        );
+        assert!(map.contains("22") && map.contains("33") && !map.contains("11"), "{map}");
+
+        let empty = emitter.emit_case_insensitive_ascii_string_collection(vec![]).unwrap().to_string();
+        assert!(empty.contains("InlineScanMap"), "{empty}");
+    }
+
+    #[test]
     fn test_sets_have_larger_lookup_tables_than_maps() {
         fn emit(gap: i32, value: Option<&Expr>) -> String {
             let entries = (0..20)

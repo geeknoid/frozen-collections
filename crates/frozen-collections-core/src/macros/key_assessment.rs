@@ -9,6 +9,7 @@ use syn::{Expr, ExprLit, Lit, UnOp};
 pub(super) enum MacroKind {
     Scalar,
     String,
+    CaseInsensitiveAsciiString,
     Hashed,
     Ordered,
 }
@@ -69,7 +70,7 @@ pub(super) fn assess_keys(entries: &[Entry], macro_kind: MacroKind) -> syn::Resu
 
         if macro_kind == MacroKind::Scalar && discovered_key_kind == DiscoveredKeyKind::LiteralString {
             return Err(syn::Error::new(Span::call_site(), "scalar macro cannot contain string keys"));
-        } else if macro_kind == MacroKind::String
+        } else if matches!(macro_kind, MacroKind::String | MacroKind::CaseInsensitiveAsciiString)
             && discovered_key_kind != DiscoveredKeyKind::LiteralString
             && discovered_key_kind != DiscoveredKeyKind::Expression
         {
@@ -103,7 +104,7 @@ pub(super) fn assess_keys(entries: &[Entry], macro_kind: MacroKind) -> syn::Resu
     } else {
         match macro_kind {
             MacroKind::Scalar => EffectiveKeyKind::LiteralAndExpressionScalars,
-            MacroKind::String => EffectiveKeyKind::LiteralAndExpressionStrings,
+            MacroKind::String | MacroKind::CaseInsensitiveAsciiString => EffectiveKeyKind::LiteralAndExpressionStrings,
             MacroKind::Hashed => EffectiveKeyKind::Hashed,
             MacroKind::Ordered => EffectiveKeyKind::Ordered,
         }

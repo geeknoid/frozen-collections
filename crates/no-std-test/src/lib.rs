@@ -11,8 +11,9 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::vec;
 use frozen_collections::{
-    FzHashMap, FzHashSet, FzOrderedMap, FzOrderedSet, FzScalarMap, FzScalarSet, FzStringMap, FzStringSet, fz_hash_map, fz_hash_set,
-    fz_ordered_map, fz_ordered_set, fz_scalar_map, fz_scalar_set, fz_string_map, fz_string_set,
+    FzCaseInsensitiveAsciiStringMap, FzCaseInsensitiveAsciiStringSet, FzHashMap, FzHashSet, FzOrderedMap, FzOrderedSet, FzScalarMap,
+    FzScalarSet, FzStringMap, FzStringSet, fz_case_insensitive_ascii_string_map, fz_case_insensitive_ascii_string_set, fz_hash_map,
+    fz_hash_set, fz_ordered_map, fz_ordered_set, fz_scalar_map, fz_scalar_set, fz_string_map, fz_string_set,
 };
 
 // === Runtime-constructed collections ===
@@ -51,6 +52,18 @@ pub fn make_string_map() -> FzStringMap<alloc::boxed::Box<str>, i32> {
         // #[gamma::skip(collection.reverse_vec, tag = "equivalent", reason = "all keys are distinct so input order does not change the resulting map")]
         vec![(String::from("one"), 1), (String::from("two"), 2), (String::from("three"), 3)],
     )
+}
+
+/// Creates a [`FzCaseInsensitiveAsciiStringMap`] with sample data.
+#[must_use]
+pub fn make_case_insensitive_map() -> FzCaseInsensitiveAsciiStringMap<alloc::boxed::Box<str>, i32> {
+    FzCaseInsensitiveAsciiStringMap::from([("One", 1), ("TWO", 2), ("three", 3)])
+}
+
+/// Creates a [`FzCaseInsensitiveAsciiStringSet`] with sample data.
+#[must_use]
+pub fn make_case_insensitive_set() -> FzCaseInsensitiveAsciiStringSet<alloc::boxed::Box<str>> {
+    FzCaseInsensitiveAsciiStringSet::from(["One", "TWO", "three"])
 }
 
 /// Creates a [`FzHashSet`] with sample data.
@@ -192,6 +205,30 @@ pub fn macro_ordered_set() -> usize {
 pub fn macro_scalar_set() -> usize {
     let s = fz_scalar_set!({1_i32, 2_i32, 3_i32});
     assert!(s.contains(&1));
+    s.len()
+}
+
+/// Exercises [`fz_case_insensitive_ascii_string_map!`] under `no_std`. Returns the number of entries.
+///
+/// # Panics
+///
+/// Panics if the macro-constructed map doesn't contain the expected entry.
+#[must_use]
+pub fn macro_case_insensitive_map() -> usize {
+    let m = fz_case_insensitive_ascii_string_map!({ "One": 1, "TWO": 2, "three": 3, "Four": 4 });
+    assert_eq!(m.get("two"), Some(&2));
+    m.len()
+}
+
+/// Exercises [`fz_case_insensitive_ascii_string_set!`] under `no_std`. Returns the number of entries.
+///
+/// # Panics
+///
+/// Panics if the macro-constructed set doesn't contain the expected entry.
+#[must_use]
+pub fn macro_case_insensitive_set() -> usize {
+    let s = fz_case_insensitive_ascii_string_set!({ "One", "TWO", "three" });
+    assert!(s.contains("two"));
     s.len()
 }
 

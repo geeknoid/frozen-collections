@@ -49,7 +49,7 @@ impl Buckets {
         }
 
         let result = Self { hashes: grouped, starts };
-        let duplicates = (0..num_buckets).any(|bucket| has_duplicates(result.get(bucket)));
+        let duplicates = (0..num_buckets).any(|bucket| has_duplicates(result.get(bucket), |x, y| x == y));
         (!duplicates).then_some(result)
     }
 

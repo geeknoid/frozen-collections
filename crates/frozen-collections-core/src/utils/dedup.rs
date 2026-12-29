@@ -175,16 +175,13 @@ impl<T> Index<usize> for SortedAndDeduppedVec<T> {
     }
 }
 
-/// Look for the first duplicate value if any (assumes `values` is a relatively small array).
-pub(crate) fn has_duplicates<T>(values: &[T]) -> bool
-where
-    T: Eq,
-{
+/// Returns whether any two values are the same according to a function (assumes `values` is a relatively small array).
+pub(crate) fn has_duplicates<T>(values: &[T], same: impl Fn(&T, &T) -> bool) -> bool {
     // #[gamma::skip(literal.int_increment, tag = "equivalent", reason = "When i == 0, the inner loop 0..0 executes zero times")]
     let range = 0..values.len();
     for i in range {
         for j in 0..i {
-            if values[j] == values[i] {
+            if same(&values[j], &values[i]) {
                 return true;
             }
         }
@@ -238,25 +235,32 @@ mod tests {
     #[test]
     fn test_find_duplicate_no_duplicates() {
         let vec = vec![1, 2, 3];
-        assert!(!has_duplicates(&vec));
+        assert!(!has_duplicates(&vec, |x, y| x == y));
     }
 
     #[test]
     fn test_find_duplicate_with_duplicates() {
         let vec = vec![1, 2, 2, 3];
-        assert!(has_duplicates(&vec));
+        assert!(has_duplicates(&vec, |x, y| x == y));
     }
 
     #[test]
     fn test_find_duplicate_empty_slice() {
         let vec: Vec<i32> = Vec::new();
-        assert!(!has_duplicates(&vec));
+        assert!(!has_duplicates(&vec, |x, y| x == y));
     }
 
     #[test]
     fn test_find_duplicate_all_same_entries() {
         let vec = vec![1, 1, 1];
-        assert!(has_duplicates(&vec));
+        assert!(has_duplicates(&vec, |x, y| x == y));
+    }
+
+    #[test]
+    fn test_find_duplicate_by() {
+        let same = |x: &i32, y: &i32| x.abs() == y.abs();
+        assert!(has_duplicates(&[1, 2, -1], same));
+        assert!(!has_duplicates(&[1, 2, -3], same));
     }
 
     #[test]
