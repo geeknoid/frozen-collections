@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.11.0"
+version = "0.12.0"
 edition = "2024"
 categories = ["data-structures", "no-std"]
 keywords = ["map", "set", "collection"]
@@ -26,9 +26,9 @@ compact_str = { version = "0.10.0", default-features = false }
 criterion = { version = "0.8.2", default-features = false }
 equivalent = { version = "1.0.3", default-features = false }
 foldhash = { version = "0.2.0", default-features = false }
-frozen-collections = { version = "=0.11.0", path = "crates/frozen-collections", default-features = false }
-frozen-collections-core = { version = "=0.11.0", path = "crates/frozen-collections-core", default-features = false }
-frozen-collections-macros = { version = "=0.11.0", path = "crates/frozen-collections-macros", default-features = false }
+frozen-collections = { version = "=0.12.0", path = "crates/frozen-collections", default-features = false }
+frozen-collections-core = { version = "=0.12.0", path = "crates/frozen-collections-core", default-features = false }
+frozen-collections-macros = { version = "=0.12.0", path = "crates/frozen-collections-macros", default-features = false }
 hashbrown = { version = "0.17.2", default-features = false }
 metabench = { version = "0.3.3", default-features = false }
 proc-macro2 = { version = "1.0.107", default-features = false }
