@@ -28,33 +28,46 @@ pub trait Scalar: Ord + Clone + Copy {
 
 /// Returns the lowest of an enum's discriminants, for use by the `Scalar` derive macro.
 ///
+/// Discriminants of type `u128` may be cast to `i128`.
+///
 /// # Panics
 ///
 /// Panics if the distance between the lowest and highest discriminants doesn't fit in a `usize`.
 #[doc(hidden)]
 #[must_use]
 pub const fn lowest_discriminant(discriminants: &[i128]) -> i128 {
-    let mut lowest = discriminants[0];
+    if let Some(lowest) = lowest_nearby(discriminants, 0) {
+        return lowest;
+    }
+
+    // Values of type `u128` can also be on both sides of the middle of their range.
+    lowest_nearby(discriminants, i128::MIN).expect("the enum's discriminants are too far apart for Scalar")
+}
+
+/// Returns the lowest value, or `None` if the distance to the highest one doesn't fit in a `usize`.
+///
+/// The values are compared after flipping the given bits.
+const fn lowest_nearby(values: &[i128], flipped_bits: i128) -> Option<i128> {
+    let mut lowest = values[0] ^ flipped_bits;
     let mut highest = lowest;
 
     let mut i = 1;
-    while i < discriminants.len() {
-        let discriminant = discriminants[i];
-        if discriminant < lowest {
-            lowest = discriminant;
+    while i < values.len() {
+        let value = values[i] ^ flipped_bits;
+        if value < lowest {
+            lowest = value;
         }
-        if discriminant > highest {
-            highest = discriminant;
+        if value > highest {
+            highest = value;
         }
         i += 1;
     }
 
-    assert!(
-        highest.abs_diff(lowest) <= usize::MAX as u128,
-        "the enum's discriminants are too far apart for Scalar"
-    );
-
-    lowest
+    if highest.abs_diff(lowest) <= usize::MAX as u128 {
+        Some(lowest ^ flipped_bits)
+    } else {
+        None
+    }
 }
 
 macro_rules! impl_unsigned_scalar {
@@ -165,6 +178,7 @@ mod tests {
         assert_eq!(lowest_discriminant(&[5, -8, 9]), -8);
         assert_eq!(lowest_discriminant(&[9, 5, 2]), 2);
         assert_eq!(lowest_discriminant(&[4, 4 + usize::MAX as i128]), 4);
+        assert_eq!(lowest_discriminant(&[i128::MIN + 5, i128::MAX - 2, i128::MIN]), i128::MAX - 2);
     }
 
     #[test]

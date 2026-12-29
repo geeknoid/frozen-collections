@@ -1,6 +1,8 @@
 use proc_macro2::{Ident, TokenStream};
 use quote::quote;
-use syn::{Data, DataEnum, DataStruct, DeriveInput, Error, Expr, Fields, Index, Member, UnOp, WherePredicate, parse_quote};
+use syn::{
+    BinOp, Data, DataEnum, DataStruct, DeriveInput, Error, Expr, ExprLit, Fields, Index, Lit, Member, UnOp, WherePredicate, parse_quote,
+};
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -19,11 +21,11 @@ pub fn derive_scalar_macro(args: TokenStream) -> syn::Result<TokenStream> {
         Data::Struct(data) => {
             let (body, field_type) = struct_body(&input.ident, data)?;
 
-            // Without type parameters, the compiler's message about a field which isn't a scalar is better without this.
-            if input.generics.type_params().next().is_some() {
+            // Without parameters, the compiler's message about a field which isn't a scalar is better without this.
+            if !input.generics.params.is_empty() {
                 let field_bound: WherePredicate = parse_quote!(#field_type: ::frozen_collections::Scalar);
 
-                // The field being a scalar doesn't always imply that the type parameters have what the struct's own derives ask for.
+                // The field being a scalar doesn't always imply that the parameters have what the struct's own derives ask for.
                 let self_bound = parse_quote!(Self: ::core::cmp::Ord + ::core::marker::Copy);
 
                 input.generics.make_where_clause().predicates.extend([field_bound, self_bound]);
@@ -108,13 +110,14 @@ fn struct_body<'a>(name: &Ident, data: &'a DataStruct) -> syn::Result<(TokenStre
     let ty = &field.ty;
     let member = field.ident.clone().map_or_else(|| Member::Unnamed(Index::from(0)), Member::Named);
 
+    // This copies the field, since it's not possible to borrow the fields of packed structs.
     let body = quote! {
         const TARGET_DEPENDENT_INDEX: bool = <#ty as ::frozen_collections::Scalar>::TARGET_DEPENDENT_INDEX;
         const TARGET_DEPENDENT_LOW_BITS: bool = <#ty as ::frozen_collections::Scalar>::TARGET_DEPENDENT_LOW_BITS;
 
         #[inline]
         fn index(&self) -> usize {
-            <#ty as ::frozen_collections::Scalar>::index(&self.#member)
+            <#ty as ::frozen_collections::Scalar>::index(&{ self.#member })
         }
     };
 
@@ -122,16 +125,28 @@ fn struct_body<'a>(name: &Ident, data: &'a DataStruct) -> syn::Result<(TokenStre
 }
 
 /// Whether a discriminant is known to have the same value on all targets, as opposed to something like `usize::MAX`.
+///
+/// Discriminants are of type `isize` by default. Most calculations which overflow on a 32-bit target don't compile there, but shifts
+/// and casts silently drop bits instead.
 fn is_same_on_all_targets(discriminant: &Expr) -> bool {
     match discriminant {
         Expr::Lit(_) => true,
         Expr::Unary(unary) => matches!(unary.op, UnOp::Neg(_)) && is_same_on_all_targets(&unary.expr),
+        Expr::Binary(binary) if matches!(binary.op, BinOp::Shl(_)) => is_small_shift(&binary.left, &binary.right),
         Expr::Binary(binary) => is_same_on_all_targets(&binary.left) && is_same_on_all_targets(&binary.right),
         Expr::Paren(paren) => is_same_on_all_targets(&paren.expr),
         Expr::Group(group) => is_same_on_all_targets(&group.expr),
-
-        // for things like `b'A' as isize`
-        Expr::Cast(cast) => matches!(*cast.expr, Expr::Lit(_)),
+        Expr::Cast(cast) => matches!(&*cast.expr, Expr::Lit(literal) if matches!(literal.lit, Lit::Byte(_) | Lit::Char(_))),
         _ => false,
     }
+}
+
+/// Whether this shifts one literal by another, with a result that fits in 32 bits.
+fn is_small_shift(value: &Expr, amount: &Expr) -> bool {
+    let (Expr::Lit(ExprLit { lit: Lit::Int(value), .. }), Expr::Lit(ExprLit { lit: Lit::Int(amount), .. })) = (value, amount) else {
+        return false;
+    };
+
+    let max_value = amount.base10_parse().ok().and_then(|amount| i32::MAX.checked_shr(amount));
+    value.base10_parse::<i32>().is_ok_and(|value| Some(value) <= max_value)
 }

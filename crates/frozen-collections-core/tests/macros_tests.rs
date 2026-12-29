@@ -72,14 +72,14 @@ mod derive_scalar_macro {
         let tuple = derive_scalar_macro(quote!(
             struct Id(u32);
         ));
-        assert!(tuple.unwrap().to_string().contains(":: index (& self . 0)"));
+        assert!(tuple.unwrap().to_string().contains(":: index (& { self . 0 })"));
 
         let named = derive_scalar_macro(quote!(
             struct Id {
                 value: u32,
             }
         ));
-        assert!(named.unwrap().to_string().contains(":: index (& self . value)"));
+        assert!(named.unwrap().to_string().contains(":: index (& { self . value })"));
     }
 
     #[test]
@@ -129,8 +129,24 @@ mod derive_scalar_macro {
         for (discriminant, expected) in [
             (quote!(2), false),
             (quote!(-2), false),
-            (quote!(1 << (3 + 1)), false),
+            (quote!(-(3 + 4 * 2)), false),
+            (quote!(1 << 4), false),
+            (quote!(1 << 30), false),
+            (quote!(1 << 31), true),
+            (quote!(1 << 32), true),
+            (quote!(3 << 29), false),
+            (quote!(4 << 29), true),
+            (quote!(0x4000_0000_isize << 1), true),
+            (quote!(0x8000_0000 << 0), true),
+            (quote!(1 << (3 + 1)), true),
+            (quote!((1 + 1) << 3), true),
+            (quote!(1 + (1 << 31)), true),
+            (quote!(LIMIT + 1), true),
+            (quote!(1 + LIMIT), true),
+            (quote!(256 >> 3), false),
             (quote!(b'A' as isize), false),
+            (quote!('A' as isize), false),
+            (quote!(0xffff_ffff_u64 as isize), true),
             (quote!(isize::MAX), true),
             (quote!(-LIMIT), true),
             (quote!(!0), true),

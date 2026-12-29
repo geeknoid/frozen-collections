@@ -140,6 +140,27 @@ fn enums_with_the_largest_range() {
 }
 
 #[test]
+fn enums_with_128_bit_discriminants() {
+    #[derive(Scalar, Copy, Ord, PartialOrd, Eq, PartialEq, Clone, Debug)]
+    #[repr(u128)]
+    enum Unsigned {
+        A = (1 << 127) - 1,
+        B = 1 << 127,
+        C,
+    }
+
+    #[derive(Scalar, Copy, Ord, PartialOrd, Eq, PartialEq, Clone, Debug)]
+    #[repr(i128)]
+    enum Signed {
+        A = i128::MIN,
+        B = i128::MIN + 2,
+    }
+
+    check(&[Unsigned::A, Unsigned::B, Unsigned::C], &[0, 1, 2]);
+    check(&[Signed::A, Signed::B], &[0, 2]);
+}
+
+#[test]
 fn enums_with_discriminants_from_macros() {
     macro_rules! codes {
         ($name:ident { $($variant:ident = $value:expr),* }) => {
@@ -196,6 +217,37 @@ fn structs() {
     let names = fz_scalar_map!({ UserId(1): "one", UserId(7): "seven" });
     assert_eq!(names.get(&UserId(7)), Some(&"seven"));
     assert_eq!(names.get(&UserId(2)), None);
+}
+
+#[test]
+fn packed_structs() {
+    #[derive(Scalar, Copy, Ord, PartialOrd, Eq, PartialEq, Clone, Debug)]
+    #[repr(C, packed)]
+    struct Id(u32);
+
+    #[derive(Scalar, Copy, Ord, PartialOrd, Eq, PartialEq, Clone, Debug)]
+    #[repr(C, packed)]
+    struct Wrapper<T>(T);
+
+    check(&[Id(3), Id(1)], &[3, 1]);
+    check(&[Wrapper(3_u16), Wrapper(1)], &[3, 1]);
+}
+
+#[test]
+fn structs_with_fields_that_are_not_always_scalars() {
+    #[derive(Copy, Ord, PartialOrd, Eq, PartialEq, Clone, Debug)]
+    struct Inner<const N: usize>(u8);
+
+    impl Scalar for Inner<1> {
+        fn index(&self) -> usize {
+            self.0.index()
+        }
+    }
+
+    #[derive(Scalar, Copy, Ord, PartialOrd, Eq, PartialEq, Clone, Debug)]
+    struct Wrapper<const N: usize>(Inner<N>);
+
+    check(&[Wrapper::<1>(Inner(3)), Wrapper(Inner(1))], &[3, 1]);
 }
 
 #[test]
