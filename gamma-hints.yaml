@@ -1,7 +1,7 @@
 version: 4
 tool: cargo-gamma 0.9.3
 context:
-  repo_sha: e7388c191604f479ae19b7ea02463924386c884f
+  repo_sha: 32a5ca6687835f52ed96bd39a5b8ca70b79ecc71
   generated_on: 2026-12-29
 files:
 - path: crates/frozen-collections-core/src/analyzers/byte_positions_finder.rs
@@ -8281,13 +8281,22 @@ files:
   - package: frozen-collections-core
     target: test:macros_tests
     test: derive_scalar_macro::structs_use_the_index_of_their_field
+  - package: frozen-collections-core
+    target: test:macros_tests
+    test: derive_scalar_macro::unsigned_128_bit_discriminants
   mutants:
   - id: 006aa82d8e2f
     killer: 7
+  - id: 016beb5db78f
+    killer: 10
   - id: 06fee17a1313
     killer: 5
   - id: 07b6bbc52274
     killer: 7
+  - id: 081b3b05e165
+    killer: 10
+  - id: 13497022ee51
+    killer: 10
   - id: 1adbfe90ecbe
     killer: 6
   - id: 1def81d11547
@@ -8308,6 +8317,8 @@ files:
     killer: 0
   - id: 2ce5428a7722
     killer: 1
+  - id: 2e32bfd3a2f8
+    killer: 10
   - id: 2f3410b10027
     killer: 5
   - id: 300c1672f8f5
@@ -8334,6 +8345,8 @@ files:
     killer: 1
   - id: 67142c787dc0
     killer: 2
+  - id: '6873916788e8'
+    killer: 10
   - id: 6baef8e18d4a
     killer: 1
   - id: 6c611d7c85fd
@@ -8360,6 +8373,8 @@ files:
     killer: 1
   - id: '898386975781'
     killer: 1
+  - id: 8b341337598e
+    killer: 10
   - id: 8b863e6d870e
     killer: 1
   - id: 8e3780457a03
@@ -8370,6 +8385,8 @@ files:
     killer: 2
   - id: 933b1a98ef11
     killer: 1
+  - id: 93b63a5246c4
+    killer: 10
   - id: 93c2c55d389a
     killer: 1
   - id: 93c575a95c98
@@ -8380,6 +8397,8 @@ files:
     killer: 7
   - id: 9e38aa3f97d2
     killer: 1
+  - id: 9e58eb212d9b
+    killer: 10
   - id: a0c338ba8c6a
     killer: 1
   - id: a1a572e7f015
@@ -8398,14 +8417,22 @@ files:
     killer: 0
   - id: b9dbf901090e
     killer: 6
+  - id: bc792d46804b
+    killer: 7
   - id: c332f6f7539e
     killer: 1
+  - id: c5cd3804af30
+    killer: 10
   - id: ce35637e1154
     killer: 1
   - id: d0187b6a60db
     killer: 1
+  - id: d0d2eca00bfe
+    killer: 10
   - id: d247804f52ae
     killer: 1
+  - id: d2a2c514e290
+    killer: 10
   - id: d41156be10f9
     killer: 8
   - id: d47c9db17925
@@ -8416,6 +8443,8 @@ files:
     killer: 1
   - id: e4823c2b415c
     killer: 5
+  - id: e4a902dd870e
+    killer: 10
   - id: e6858a3224eb
     killer: 5
   - id: e84793c0d339
@@ -14102,6 +14131,9 @@ generalized:
     test: derive_scalar_macro::structs_use_the_index_of_their_field
   - package: frozen-collections-core
     target: test:macros_tests
+    test: derive_scalar_macro::unsigned_128_bit_discriminants
+  - package: frozen-collections-core
+    target: test:macros_tests
     test: macro_api::case_insensitive_strings
   - package: frozen-collections-core
     target: test:macros_tests
@@ -15064,7 +15096,7 @@ generalized:
   - file: crates/frozen-collections-core/src/emit/collection_emitter.rs
     item: CollectionEmitter::emit_case_insensitive_ascii_string_collection_expr
     candidates:
-    - candidate: 416
+    - candidate: 417
       seeds: 1
       hits: 22
       misses: 3
@@ -15289,7 +15321,7 @@ generalized:
       measuredMs: 206
       samples: 17
       order: 1454
-    - candidate: 428
+    - candidate: 429
       seeds: 1
       hits: 3
       misses: 0
@@ -15445,7 +15477,7 @@ generalized:
       measuredMs: 21
       samples: 8
       order: 1510
-    - candidate: 428
+    - candidate: 429
       seeds: 1
       hits: 1
       misses: 0
@@ -15476,7 +15508,7 @@ generalized:
       measuredMs: 115
       samples: 28
       order: 524
-    - candidate: 421
+    - candidate: 422
       seeds: 1
       hits: 63
       misses: 27
@@ -15521,14 +15553,14 @@ generalized:
       measuredMs: 435
       samples: 44
       order: 1623
-    - candidate: 428
+    - candidate: 429
       seeds: 1
       hits: 21
       misses: 17
       measuredMs: 355
       samples: 38
       order: 1631
-    - candidate: 416
+    - candidate: 417
       seeds: 1
       hits: 17
       misses: 16
@@ -15920,7 +15952,7 @@ generalized:
       measuredMs: 5254
       samples: 54
       order: 135
-    - candidate: 422
+    - candidate: 423
       seeds: 1
       hits: 43
       misses: 0
@@ -15930,7 +15962,7 @@ generalized:
   - file: crates/frozen-collections-core/src/emit/generator.rs
     item: Generator::gen_fz_case_insensitive_ascii_string
     candidates:
-    - candidate: 416
+    - candidate: 417
       seeds: 1
       hits: 4
       misses: 0
@@ -16026,7 +16058,7 @@ generalized:
       measuredMs: 1
       samples: 1
       order: 190
-    - candidate: 427
+    - candidate: 428
       seeds: 1
       hits: 3
       misses: 0
@@ -16475,7 +16507,7 @@ generalized:
       measuredMs: 1135
       samples: 117
       order: 2
-    - candidate: 429
+    - candidate: 430
       seeds: 1
       hits: 36
       misses: 18
@@ -16506,7 +16538,7 @@ generalized:
   - file: crates/frozen-collections-core/src/emit/string_hash_plan.rs
     item: has_clumps
     candidates:
-    - candidate: 429
+    - candidate: 430
       seeds: 1
       hits: 14
       misses: 0
@@ -16584,7 +16616,7 @@ generalized:
       measuredMs: 57
       samples: 2
       order: 18
-    - candidate: 433
+    - candidate: 434
       seeds: 1
       hits: 11
       misses: 0
@@ -16608,7 +16640,7 @@ generalized:
       measuredMs: 35
       samples: 5
       order: 28
-    - candidate: 433
+    - candidate: 434
       seeds: 1
       hits: 3
       misses: 0
@@ -16712,7 +16744,7 @@ generalized:
       measuredMs: 89
       samples: 2
       order: 22
-    - candidate: 434
+    - candidate: 435
       seeds: 1
       hits: 11
       misses: 0
@@ -16736,7 +16768,7 @@ generalized:
       measuredMs: 24
       samples: 5
       order: 29
-    - candidate: 434
+    - candidate: 435
       seeds: 1
       hits: 3
       misses: 0
@@ -16871,7 +16903,7 @@ generalized:
       measuredMs: 101
       samples: 3
       order: 14
-    - candidate: 435
+    - candidate: 436
       seeds: 1
       hits: 11
       misses: 0
@@ -16895,7 +16927,7 @@ generalized:
       measuredMs: 49
       samples: 6
       order: 37
-    - candidate: 435
+    - candidate: 436
       seeds: 1
       hits: 3
       misses: 0
@@ -16929,7 +16961,7 @@ generalized:
   - file: crates/frozen-collections-core/src/fz_maps/fz_scalar_map.rs
     item: FzScalarMap<K,V>::contains_key_unlikely
     candidates:
-    - candidate: 440
+    - candidate: 441
       seeds: 1
       hits: 23
       misses: 1
@@ -16997,7 +17029,7 @@ generalized:
   - file: crates/frozen-collections-core/src/fz_maps/fz_scalar_map.rs
     item: FzScalarMap<K,V>::get_unlikely
     candidates:
-    - candidate: 440
+    - candidate: 441
       seeds: 1
       hits: 7
       misses: 1
@@ -17103,7 +17135,7 @@ generalized:
       measuredMs: 41
       samples: 11
       order: 590
-    - candidate: 440
+    - candidate: 441
       seeds: 1
       hits: 7
       misses: 0
@@ -17248,7 +17280,7 @@ generalized:
       measuredMs: 34
       samples: 3
       order: 22
-    - candidate: 441
+    - candidate: 442
       seeds: 1
       hits: 19
       misses: 0
@@ -17272,7 +17304,7 @@ generalized:
       measuredMs: 42
       samples: 5
       order: 28
-    - candidate: 441
+    - candidate: 442
       seeds: 1
       hits: 3
       misses: 0
@@ -17306,7 +17338,7 @@ generalized:
       measuredMs: 27
       samples: 2
       order: 9
-    - candidate: 442
+    - candidate: 443
       seeds: 1
       hits: 11
       misses: 0
@@ -17384,7 +17416,7 @@ generalized:
       measuredMs: 41
       samples: 3
       order: 26
-    - candidate: 443
+    - candidate: 444
       seeds: 1
       hits: 19
       misses: 0
@@ -17408,7 +17440,7 @@ generalized:
       measuredMs: 20
       samples: 5
       order: 32
-    - candidate: 443
+    - candidate: 444
       seeds: 1
       hits: 3
       misses: 0
@@ -17520,7 +17552,7 @@ generalized:
       measuredMs: 57
       samples: 4
       order: 23
-    - candidate: 444
+    - candidate: 445
       seeds: 1
       hits: 24
       misses: 0
@@ -17544,7 +17576,7 @@ generalized:
       measuredMs: 141
       samples: 6
       order: 29
-    - candidate: 444
+    - candidate: 445
       seeds: 1
       hits: 3
       misses: 0
@@ -17571,7 +17603,7 @@ generalized:
   - file: crates/frozen-collections-core/src/fz_sets/fz_scalar_set.rs
     item: FzScalarSet<T>::contains_unlikely
     candidates:
-    - candidate: 449
+    - candidate: 450
       seeds: 1
       hits: 23
       misses: 1
@@ -17609,7 +17641,7 @@ generalized:
       measuredMs: 16
       samples: 6
       order: 89
-    - candidate: 445
+    - candidate: 446
       seeds: 1
       hits: 6
       misses: 0
@@ -17947,7 +17979,7 @@ generalized:
   - file: crates/frozen-collections-core/src/hash_tables/hash_table.rs
     item: HashTable<T,CM>::len
     candidates:
-    - candidate: 467
+    - candidate: 468
       seeds: 1
       hits: 3
       misses: 0
@@ -18037,7 +18069,7 @@ generalized:
       measuredMs: 6
       samples: 3
       order: 316
-    - candidate: 436
+    - candidate: 437
       seeds: 1
       hits: 3
       misses: 0
@@ -18271,7 +18303,7 @@ generalized:
       measuredMs: 141
       samples: 29
       order: 1764
-    - candidate: 469
+    - candidate: 470
       seeds: 1
       hits: 23
       misses: 0
@@ -18295,7 +18327,7 @@ generalized:
       measuredMs: 141
       samples: 14
       order: 1681
-    - candidate: 470
+    - candidate: 471
       seeds: 1
       hits: 44
       misses: 0
@@ -18342,7 +18374,7 @@ generalized:
   - file: crates/frozen-collections-core/src/hash_tables/perfect_hash_table.rs
     item: PerfectHashTable<T,TAGS>::len
     candidates:
-    - candidate: 474
+    - candidate: 475
       seeds: 1
       hits: 15
       misses: 0
@@ -18389,7 +18421,7 @@ generalized:
   - file: crates/frozen-collections-core/src/hash_tables/perfect_hash_table.rs
     item: tags
     candidates:
-    - candidate: 469
+    - candidate: 470
       seeds: 1
       hits: 35
       misses: 0
@@ -19280,7 +19312,7 @@ generalized:
       measuredMs: 63
       samples: 9
       order: 2
-    - candidate: 468
+    - candidate: 469
       seeds: 1
       hits: 14
       misses: 0
@@ -19310,7 +19342,7 @@ generalized:
   - file: crates/frozen-collections-core/src/hashers/case_insensitive_keys.rs
     item: <CaseInsensitiveKeys<MIN,MAX,H> as KeyEq<str,K>>::key_eq
     candidates:
-    - candidate: 468
+    - candidate: 469
       seeds: 1
       hits: 11
       misses: 2
@@ -19364,7 +19396,7 @@ generalized:
       measuredMs: 789
       samples: 145
       order: 166
-    - candidate: 487
+    - candidate: 488
       seeds: 1
       hits: 44
       misses: 4
@@ -20291,7 +20323,7 @@ generalized:
       measuredMs: 56
       samples: 1
       order: 9
-    - candidate: 437
+    - candidate: 438
       seeds: 1
       hits: 3
       misses: 0
@@ -20308,7 +20340,7 @@ generalized:
       measuredMs: 49
       samples: 1
       order: 5
-    - candidate: 437
+    - candidate: 438
       seeds: 1
       hits: 3
       misses: 0
@@ -20325,7 +20357,7 @@ generalized:
       measuredMs: 155
       samples: 3
       order: 2
-    - candidate: 437
+    - candidate: 438
       seeds: 1
       hits: 7
       misses: 0
@@ -20359,7 +20391,7 @@ generalized:
       measuredMs: 640
       samples: 27
       order: 2
-    - candidate: 438
+    - candidate: 439
       seeds: 1
       hits: 36
       misses: 0
@@ -20396,7 +20428,7 @@ generalized:
       measuredMs: 65
       samples: 3
       order: 2
-    - candidate: 446
+    - candidate: 447
       seeds: 1
       hits: 15
       misses: 0
@@ -20413,7 +20445,7 @@ generalized:
       measuredMs: 43
       samples: 2
       order: 7
-    - candidate: 446
+    - candidate: 447
       seeds: 1
       hits: 11
       misses: 0
@@ -20490,7 +20522,7 @@ generalized:
       measuredMs: 163
       samples: 3
       order: 37
-    - candidate: 447
+    - candidate: 448
       seeds: 1
       hits: 14
       misses: 0
@@ -20544,10 +20576,10 @@ generalized:
       order: 25
     - candidate: 407
       seeds: 1
-      hits: 7
+      hits: 8
       misses: 21
-      measuredMs: 253
-      samples: 28
+      measuredMs: 263
+      samples: 29
       order: 27
     - candidate: 413
       seeds: 1
@@ -20572,10 +20604,10 @@ generalized:
       order: 35
     - candidate: 412
       seeds: 1
-      hits: 9
+      hits: 10
       misses: 9
-      measuredMs: 122
-      samples: 18
+      measuredMs: 124
+      samples: 19
       order: 48
     - candidate: 408
       seeds: 1
@@ -20586,99 +20618,116 @@ generalized:
       order: 53
     - candidate: 411
       seeds: 1
-      hits: 5
-      misses: 2
-      measuredMs: 22
-      samples: 7
+      hits: 6
+      misses: 3
+      measuredMs: 31
+      samples: 9
       order: 71
     - candidate: 410
       seeds: 1
-      hits: 30
-      misses: 0
-      measuredMs: 139
-      samples: 30
+      hits: 36
+      misses: 1
+      measuredMs: 189
+      samples: 37
       order: 106
     - candidate: 414
       seeds: 1
-      hits: 10
-      misses: 0
-      measuredMs: 45
-      samples: 10
+      hits: 12
+      misses: 1
+      measuredMs: 60
+      samples: 13
       order: 117
   - file: crates/frozen-collections-core/src/macros/derive_scalar_macro.rs
     item: enum_body
     candidates:
     - candidate: 409
       seeds: 1
-      hits: 9
-      misses: 6
-      measuredMs: 106
-      samples: 15
+      hits: 10
+      misses: 7
+      measuredMs: 117
+      samples: 17
       order: 104
     - candidate: 404
       seeds: 1
-      hits: 27
-      misses: 5
-      measuredMs: 198
-      samples: 32
+      hits: 32
+      misses: 6
+      measuredMs: 232
+      samples: 38
       order: 121
     - candidate: 405
       seeds: 1
-      hits: 19
-      misses: 5
-      measuredMs: 165
-      samples: 24
+      hits: 22
+      misses: 6
+      measuredMs: 180
+      samples: 28
       order: 139
     - candidate: 412
       seeds: 1
       hits: 3
-      misses: 0
-      measuredMs: 12
-      samples: 3
+      misses: 1
+      measuredMs: 16
+      samples: 4
       order: 247
+    - candidate: 416
+      seeds: 1
+      hits: 0
+      misses: 0
+      measuredMs: 0
+      samples: 0
+      order: 385
+  - file: crates/frozen-collections-core/src/macros/derive_scalar_macro.rs
+    item: is_repr_u128
+    candidates:
+    - candidate: 416
+      seeds: 1
+      hits: 0
+      misses: 0
+      measuredMs: 0
+      samples: 0
+      order: 367
   - file: crates/frozen-collections-core/src/macros/derive_scalar_macro.rs
     item: is_same_on_all_targets
     candidates:
     - candidate: 405
       seeds: 1
-      hits: 131
+      hits: 158
       misses: 4
-      measuredMs: 801
-      samples: 135
+      measuredMs: 920
+      samples: 162
       order: 57
     - candidate: 406
       seeds: 1
-      hits: 19
+      hits: 24
       misses: 7
-      measuredMs: 183
-      samples: 26
+      measuredMs: 209
+      samples: 31
       order: 108
   - file: crates/frozen-collections-core/src/macros/derive_scalar_macro.rs
     item: is_small_shift
     candidates:
     - candidate: 405
       seeds: 1
-      hits: 7
+      hits: 14
       misses: 0
-      measuredMs: 49
-      samples: 7
+      measuredMs: 134
+      samples: 14
       order: 303
   - file: crates/frozen-collections-core/src/macros/derive_scalar_macro.rs
     item: struct_body
     candidates:
     - candidate: 411
       seeds: 1
-      hits: 11
+      hits: 13
       misses: 2
-      measuredMs: 56
-      samples: 13
+      measuredMs: 70
+      samples: 15
       order: 69
     - candidate: 415
       seeds: 1
-      hits: 4
+      hits: 5
       misses: 0
-      measuredMs: 13
-      samples: 4
+      measuredMs: 16
+      samples: 5
       order: 190
   - file: crates/frozen-collections-core/src/macros/key_assessment.rs
     item: assess_keys
@@ -20697,14 +20746,14 @@ generalized:
       measuredMs: 1225
       samples: 121
       order: 22
-    - candidate: 426
+    - candidate: 427
       seeds: 1
       hits: 34
       misses: 33
       measuredMs: 657
       samples: 67
       order: 51
-    - candidate: 420
+    - candidate: 421
       seeds: 1
       hits: 88
       misses: 34
@@ -20718,21 +20767,21 @@ generalized:
       measuredMs: 817
       samples: 102
       order: 61
-    - candidate: 422
+    - candidate: 423
       seeds: 1
       hits: 66
       misses: 35
       measuredMs: 21440
       samples: 101
       order: 80
-    - candidate: 419
+    - candidate: 420
       seeds: 1
       hits: 64
       misses: 35
       measuredMs: 1106
       samples: 99
       order: 82
-    - candidate: 421
+    - candidate: 422
       seeds: 1
       hits: 44
       misses: 34
@@ -20763,7 +20812,7 @@ generalized:
       measuredMs: 88
       samples: 10
       order: 158
-    - candidate: 420
+    - candidate: 421
       seeds: 1
       hits: 24
       misses: 4
@@ -20777,7 +20826,7 @@ generalized:
       measuredMs: 160
       samples: 21
       order: 164
-    - candidate: 418
+    - candidate: 419
       seeds: 1
       hits: 5
       misses: 4
@@ -20787,7 +20836,7 @@ generalized:
   - file: crates/frozen-collections-core/src/macros/key_assessment.rs
     item: eval_negated_literal_expr
     candidates:
-    - candidate: 426
+    - candidate: 427
       seeds: 1
       hits: 65
       misses: 0
@@ -20811,14 +20860,14 @@ generalized:
       measuredMs: 16
       samples: 1
       order: 15
-    - candidate: 423
+    - candidate: 424
       seeds: 1
       hits: 3
       misses: 1
       measuredMs: 13
       samples: 4
       order: 17
-    - candidate: 421
+    - candidate: 422
       seeds: 1
       hits: 3
       misses: 0
@@ -20842,14 +20891,14 @@ generalized:
       measuredMs: 16
       samples: 1
       order: 13
-    - candidate: 424
+    - candidate: 425
       seeds: 1
       hits: 3
       misses: 1
       measuredMs: 9
       samples: 4
       order: 21
-    - candidate: 421
+    - candidate: 422
       seeds: 1
       hits: 3
       misses: 0
@@ -20955,14 +21004,14 @@ generalized:
       measuredMs: 1108
       samples: 116
       order: 14
-    - candidate: 423
+    - candidate: 424
       seeds: 1
       hits: 10
       misses: 4
       measuredMs: 36
       samples: 14
       order: 42
-    - candidate: 421
+    - candidate: 422
       seeds: 1
       hits: 3
       misses: 0
@@ -21027,21 +21076,21 @@ generalized:
       measuredMs: 117
       samples: 5
       order: 37
-    - candidate: 424
+    - candidate: 425
       seeds: 1
       hits: 23
       misses: 6
       measuredMs: 373
       samples: 29
       order: 59
-    - candidate: 417
+    - candidate: 418
       seeds: 1
       hits: 7
       misses: 0
       measuredMs: 68
       samples: 7
       order: 70
-    - candidate: 426
+    - candidate: 427
       seeds: 1
       hits: 3
       misses: 0
@@ -21108,7 +21157,7 @@ generalized:
   - file: crates/frozen-collections-core/src/macros/processor.rs
     item: handle_literal_char_keys
     candidates:
-    - candidate: 417
+    - candidate: 418
       seeds: 1
       hits: 20
       misses: 0
@@ -21177,14 +21226,14 @@ generalized:
       measuredMs: 284
       samples: 13
       order: 221
-    - candidate: 428
+    - candidate: 429
       seeds: 1
       hits: 19
       misses: 2
       measuredMs: 124
       samples: 21
       order: 909
-    - candidate: 416
+    - candidate: 417
       seeds: 1
       hits: 9
       misses: 1
@@ -21277,28 +21326,28 @@ generalized:
       measuredMs: 3674
       samples: 192
       order: 414
-    - candidate: 426
+    - candidate: 427
       seeds: 1
       hits: 27
       misses: 4
       measuredMs: 219
       samples: 31
       order: 710
-    - candidate: 425
+    - candidate: 426
       seeds: 1
       hits: 19
       misses: 3
       measuredMs: 108
       samples: 22
       order: 897
-    - candidate: 416
+    - candidate: 417
       seeds: 1
       hits: 17
       misses: 2
       measuredMs: 323
       samples: 19
       order: 920
-    - candidate: 421
+    - candidate: 422
       seeds: 1
       hits: 5
       misses: 0
@@ -21356,14 +21405,14 @@ generalized:
       measuredMs: 916
       samples: 57
       order: 47
-    - candidate: 432
+    - candidate: 433
       seeds: 1
       hits: 12
       misses: 0
       measuredMs: 101
       samples: 12
       order: 67
-    - candidate: 431
+    - candidate: 432
       seeds: 1
       hits: 6
       misses: 0
@@ -21394,7 +21443,7 @@ generalized:
       measuredMs: 103
       samples: 9
       order: 36
-    - candidate: 436
+    - candidate: 437
       seeds: 1
       hits: 15
       misses: 0
@@ -21411,14 +21460,14 @@ generalized:
       measuredMs: 35
       samples: 2
       order: 2
-    - candidate: 430
+    - candidate: 431
       seeds: 1
       hits: 7
       misses: 1
       measuredMs: 35
       samples: 8
       order: 45
-    - candidate: 436
+    - candidate: 437
       seeds: 1
       hits: 3
       misses: 0
@@ -22020,7 +22069,7 @@ generalized:
       measuredMs: 62
       samples: 5
       order: 31
-    - candidate: 439
+    - candidate: 440
       seeds: 1
       hits: 22
       misses: 0
@@ -22061,7 +22110,7 @@ generalized:
       measuredMs: 122
       samples: 2
       order: 20
-    - candidate: 430
+    - candidate: 431
       seeds: 1
       hits: 3
       misses: 0
@@ -22071,7 +22120,7 @@ generalized:
   - file: crates/frozen-collections-core/src/maps/perfect_hash_map.rs
     item: PerfectHashMap<K,V,false,ScaledScalarHasher>::contains_key_unlikely
     candidates:
-    - candidate: 440
+    - candidate: 441
       seeds: 1
       hits: 39
       misses: 1
@@ -22081,7 +22130,7 @@ generalized:
   - file: crates/frozen-collections-core/src/maps/perfect_hash_map.rs
     item: PerfectHashMap<K,V,false,ScaledScalarHasher>::get_unlikely
     candidates:
-    - candidate: 440
+    - candidate: 441
       seeds: 1
       hits: 23
       misses: 1
@@ -22091,7 +22140,7 @@ generalized:
   - file: crates/frozen-collections-core/src/maps/perfect_hash_map.rs
     item: PerfectHashMap<K,V,false,ScaledScalarHasher>::may_contain
     candidates:
-    - candidate: 440
+    - candidate: 441
       seeds: 1
       hits: 15
       misses: 1
@@ -22420,7 +22469,7 @@ generalized:
       measuredMs: 3
       samples: 1
       order: 20
-    - candidate: 448
+    - candidate: 449
       seeds: 1
       hits: 3
       misses: 0
@@ -22675,7 +22724,7 @@ generalized:
       measuredMs: 59
       samples: 3
       order: 18
-    - candidate: 460
+    - candidate: 461
       seeds: 1
       hits: 15
       misses: 0
@@ -22692,7 +22741,7 @@ generalized:
       measuredMs: 142
       samples: 3
       order: 48
-    - candidate: 450
+    - candidate: 451
       seeds: 1
       hits: 15
       misses: 0
@@ -22702,7 +22751,7 @@ generalized:
   - file: crates/frozen-collections-core/src/traits/len.rs
     item: <BTreeMap<K,V> as Len>::len
     candidates:
-    - candidate: 452
+    - candidate: 453
       seeds: 1
       hits: 15
       misses: 0
@@ -22722,7 +22771,7 @@ generalized:
   - file: crates/frozen-collections-core/src/traits/len.rs
     item: <BinaryHeap<T> as Len>::len
     candidates:
-    - candidate: 451
+    - candidate: 452
       seeds: 1
       hits: 15
       misses: 0
@@ -22756,7 +22805,7 @@ generalized:
   - file: crates/frozen-collections-core/src/traits/len.rs
     item: <CStr as Len>::len
     candidates:
-    - candidate: 454
+    - candidate: 455
       seeds: 1
       hits: 15
       misses: 0
@@ -22766,7 +22815,7 @@ generalized:
   - file: crates/frozen-collections-core/src/traits/len.rs
     item: <CString as Len>::len
     candidates:
-    - candidate: 455
+    - candidate: 456
       seeds: 1
       hits: 15
       misses: 0
@@ -22776,7 +22825,7 @@ generalized:
   - file: crates/frozen-collections-core/src/traits/len.rs
     item: <CompactString as Len>::len
     candidates:
-    - candidate: 453
+    - candidate: 454
       seeds: 1
       hits: 15
       misses: 0
@@ -22786,7 +22835,7 @@ generalized:
   - file: crates/frozen-collections-core/src/traits/len.rs
     item: <LinkedList<T> as Len>::len
     candidates:
-    - candidate: 456
+    - candidate: 457
       seeds: 1
       hits: 15
       misses: 0
@@ -22796,7 +22845,7 @@ generalized:
   - file: crates/frozen-collections-core/src/traits/len.rs
     item: <OsStr as Len>::len
     candidates:
-    - candidate: 457
+    - candidate: 458
       seeds: 1
       hits: 15
       misses: 0
@@ -22806,7 +22855,7 @@ generalized:
   - file: crates/frozen-collections-core/src/traits/len.rs
     item: <OsString as Len>::len
     candidates:
-    - candidate: 458
+    - candidate: 459
       seeds: 1
       hits: 15
       misses: 0
@@ -22823,7 +22872,7 @@ generalized:
       measuredMs: 59
       samples: 3
       order: 43
-    - candidate: 459
+    - candidate: 460
       seeds: 1
       hits: 15
       misses: 0
@@ -22840,7 +22889,7 @@ generalized:
       measuredMs: 116
       samples: 3
       order: 8
-    - candidate: 461
+    - candidate: 462
       seeds: 1
       hits: 15
       misses: 0
@@ -22857,7 +22906,7 @@ generalized:
       measuredMs: 44
       samples: 3
       order: 53
-    - candidate: 462
+    - candidate: 463
       seeds: 1
       hits: 15
       misses: 0
@@ -22874,7 +22923,7 @@ generalized:
       measuredMs: 97
       samples: 3
       order: 58
-    - candidate: 463
+    - candidate: 464
       seeds: 1
       hits: 15
       misses: 0
@@ -22976,7 +23025,7 @@ generalized:
       measuredMs: 33
       samples: 3
       order: 13
-    - candidate: 450
+    - candidate: 451
       seeds: 1
       hits: 15
       misses: 0
@@ -23027,7 +23076,7 @@ generalized:
       measuredMs: 561
       samples: 82
       order: 46
-    - candidate: 464
+    - candidate: 465
       seeds: 1
       hits: 13
       misses: 2
@@ -23098,7 +23147,7 @@ generalized:
       measuredMs: 187
       samples: 5
       order: 65
-    - candidate: 465
+    - candidate: 466
       seeds: 1
       hits: 31
       misses: 0
@@ -23136,7 +23185,7 @@ generalized:
       measuredMs: 0
       samples: 0
       order: 30
-    - candidate: 466
+    - candidate: 467
       seeds: 1
       hits: 3
       misses: 0
@@ -23174,7 +23223,7 @@ generalized:
       measuredMs: 0
       samples: 0
       order: 46
-    - candidate: 466
+    - candidate: 467
       seeds: 1
       hits: 3
       misses: 0
@@ -23522,7 +23571,7 @@ generalized:
       measuredMs: 659
       samples: 77
       order: 66
-    - candidate: 488
+    - candidate: 489
       seeds: 1
       hits: 24
       misses: 2
@@ -23902,7 +23951,7 @@ generalized:
   - file: crates/frozen-collections-core/src/utils/search_tree.rs
     item: SearchTree<B>::new
     candidates:
-    - candidate: 439
+    - candidate: 440
       seeds: 1
       hits: 92
       misses: 10
@@ -23950,7 +23999,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_case_insensitive_map
     candidates:
-    - candidate: 468
+    - candidate: 469
       seeds: 1
       hits: 7
       misses: 0
@@ -23960,7 +24009,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_case_insensitive_set
     candidates:
-    - candidate: 468
+    - candidate: 469
       seeds: 1
       hits: 4
       misses: 0
@@ -23970,7 +24019,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_hash_map
     candidates:
-    - candidate: 471
+    - candidate: 472
       seeds: 1
       hits: 23
       misses: 0
@@ -23980,7 +24029,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_hash_set
     candidates:
-    - candidate: 472
+    - candidate: 473
       seeds: 1
       hits: 23
       misses: 0
@@ -23990,7 +24039,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_negative_scalar_static
     candidates:
-    - candidate: 473
+    - candidate: 474
       seeds: 1
       hits: 23
       misses: 0
@@ -24000,7 +24049,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_non_literal_no_vec_import
     candidates:
-    - candidate: 467
+    - candidate: 468
       seeds: 1
       hits: 55
       misses: 0
@@ -24010,7 +24059,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_ordered_map
     candidates:
-    - candidate: 475
+    - candidate: 476
       seeds: 1
       hits: 23
       misses: 0
@@ -24020,7 +24069,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_ordered_set
     candidates:
-    - candidate: 476
+    - candidate: 477
       seeds: 1
       hits: 23
       misses: 0
@@ -24030,7 +24079,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_scalar_map
     candidates:
-    - candidate: 477
+    - candidate: 478
       seeds: 1
       hits: 23
       misses: 0
@@ -24040,7 +24089,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_scalar_set
     candidates:
-    - candidate: 478
+    - candidate: 479
       seeds: 1
       hits: 23
       misses: 0
@@ -24050,7 +24099,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_string_map
     candidates:
-    - candidate: 479
+    - candidate: 480
       seeds: 1
       hits: 23
       misses: 0
@@ -24060,7 +24109,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: macro_string_set
     candidates:
-    - candidate: 480
+    - candidate: 481
       seeds: 1
       hits: 23
       misses: 0
@@ -24070,7 +24119,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: make_case_insensitive_map
     candidates:
-    - candidate: 468
+    - candidate: 469
       seeds: 1
       hits: 24
       misses: 0
@@ -24080,7 +24129,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: make_case_insensitive_set
     candidates:
-    - candidate: 468
+    - candidate: 469
       seeds: 1
       hits: 6
       misses: 0
@@ -24090,7 +24139,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: make_hash_map
     candidates:
-    - candidate: 469
+    - candidate: 470
       seeds: 1
       hits: 17
       misses: 0
@@ -24100,7 +24149,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: make_hash_set
     candidates:
-    - candidate: 470
+    - candidate: 471
       seeds: 1
       hits: 17
       misses: 0
@@ -24110,7 +24159,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: make_ordered_map
     candidates:
-    - candidate: 481
+    - candidate: 482
       seeds: 1
       hits: 17
       misses: 0
@@ -24120,7 +24169,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: make_ordered_set
     candidates:
-    - candidate: 482
+    - candidate: 483
       seeds: 1
       hits: 17
       misses: 0
@@ -24130,7 +24179,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: make_scalar_map
     candidates:
-    - candidate: 483
+    - candidate: 484
       seeds: 1
       hits: 17
       misses: 0
@@ -24140,7 +24189,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: make_scalar_set
     candidates:
-    - candidate: 484
+    - candidate: 485
       seeds: 1
       hits: 17
       misses: 0
@@ -24150,7 +24199,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: make_string_map
     candidates:
-    - candidate: 485
+    - candidate: 486
       seeds: 1
       hits: 17
       misses: 0
@@ -24160,7 +24209,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: make_string_set
     candidates:
-    - candidate: 486
+    - candidate: 487
       seeds: 1
       hits: 15
       misses: 0
@@ -24170,7 +24219,7 @@ generalized:
   - file: crates/no-std-test/src/lib.rs
     item: no_vec_import::run
     candidates:
-    - candidate: 467
+    - candidate: 468
       seeds: 1
       hits: 27
       misses: 0
@@ -25118,10 +25167,10 @@ generalized:
       order: 2
     - candidate: 13
       seeds: 1
-      hits: 27
+      hits: 38
       misses: 0
-      measuredMs: 16409
-      samples: 27
+      measuredMs: 22164
+      samples: 38
       order: 27
   - file: crates/frozen-collections-core/src/macros/key_assessment.rs
     candidates:
