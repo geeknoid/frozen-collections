@@ -1,7 +1,7 @@
 version: 4
 tool: cargo-gamma 0.9.3
 context:
-  repo_sha: 43387da8b482a19c470f1a8a3e5293cf341a2b68
+  repo_sha: e7388c191604f479ae19b7ea02463924386c884f
   generated_on: 2026-12-29
 files:
 - path: crates/frozen-collections-core/src/analyzers/byte_positions_finder.rs
@@ -8284,6 +8284,8 @@ files:
   mutants:
   - id: 006aa82d8e2f
     killer: 7
+  - id: 06fee17a1313
+    killer: 5
   - id: 07b6bbc52274
     killer: 7
   - id: 1adbfe90ecbe
@@ -8310,9 +8312,13 @@ files:
     killer: 5
   - id: 300c1672f8f5
     killer: 1
+  - id: 342f1dac8530
+    killer: 1
   - id: 36094ba3a00b
     killer: 1
   - id: 40a0338cc944
+    killer: 1
+  - id: 42567da78e02
     killer: 1
   - id: 465476c9f1db
     killer: 1
@@ -8321,6 +8327,16 @@ files:
   - id: 4e8d19820fa6
     killer: 1
   - id: 520582c1a1ae
+    killer: 1
+  - id: 53a2feaf8f9f
+    killer: 5
+  - id: 57664eba6e81
+    killer: 1
+  - id: 67142c787dc0
+    killer: 2
+  - id: 6baef8e18d4a
+    killer: 1
+  - id: 6c611d7c85fd
     killer: 1
   - id: 6cb411c17f77
     killer: 0
@@ -8341,6 +8357,10 @@ files:
   - id: 8677afe4134c
     killer: 1
   - id: 88cbdfe5bb28
+    killer: 1
+  - id: '898386975781'
+    killer: 1
+  - id: 8b863e6d870e
     killer: 1
   - id: 8e3780457a03
     killer: 4
@@ -8364,17 +8384,27 @@ files:
     killer: 1
   - id: a1a572e7f015
     killer: 1
+  - id: a39f58e8e0a6
+    killer: 1
   - id: a422ade3866f
     killer: 0
   - id: a8c1ca185bae
     killer: 4
   - id: a8c614812d4a
     killer: 5
+  - id: b1070097237c
+    killer: 2
   - id: b5497a52a1e7
     killer: 0
   - id: b9dbf901090e
     killer: 6
+  - id: c332f6f7539e
+    killer: 1
   - id: ce35637e1154
+    killer: 1
+  - id: d0187b6a60db
+    killer: 1
+  - id: d247804f52ae
     killer: 1
   - id: d41156be10f9
     killer: 8
@@ -8383,6 +8413,12 @@ files:
   - id: d978717749cc
     killer: 1
   - id: dd65d10148d3
+    killer: 1
+  - id: e4823c2b415c
+    killer: 5
+  - id: e6858a3224eb
+    killer: 5
+  - id: e84793c0d339
     killer: 1
   - id: ea6429736039
     killer: 1
@@ -8393,6 +8429,8 @@ files:
   - id: f0dda76ffa13
     killer: 0
   - id: f5363a3e0978
+    killer: 1
+  - id: f7d9e6b646ee
     killer: 1
   - id: fb14e68de480
     killer: 1
@@ -20506,10 +20544,10 @@ generalized:
       order: 25
     - candidate: 407
       seeds: 1
-      hits: 5
+      hits: 7
       misses: 21
-      measuredMs: 245
-      samples: 26
+      measuredMs: 253
+      samples: 28
       order: 27
     - candidate: 413
       seeds: 1
@@ -20534,10 +20572,10 @@ generalized:
       order: 35
     - candidate: 412
       seeds: 1
-      hits: 7
+      hits: 9
       misses: 9
-      measuredMs: 116
-      samples: 16
+      measuredMs: 122
+      samples: 18
       order: 48
     - candidate: 408
       seeds: 1
@@ -20548,48 +20586,48 @@ generalized:
       order: 53
     - candidate: 411
       seeds: 1
-      hits: 3
+      hits: 5
       misses: 2
-      measuredMs: 15
-      samples: 5
+      measuredMs: 22
+      samples: 7
       order: 71
     - candidate: 410
       seeds: 1
-      hits: 18
+      hits: 30
       misses: 0
-      measuredMs: 80
-      samples: 18
+      measuredMs: 139
+      samples: 30
       order: 106
     - candidate: 414
       seeds: 1
-      hits: 6
+      hits: 10
       misses: 0
-      measuredMs: 27
-      samples: 6
+      measuredMs: 45
+      samples: 10
       order: 117
   - file: crates/frozen-collections-core/src/macros/derive_scalar_macro.rs
     item: enum_body
     candidates:
     - candidate: 409
       seeds: 1
-      hits: 7
+      hits: 9
       misses: 6
-      measuredMs: 98
-      samples: 13
+      measuredMs: 106
+      samples: 15
       order: 104
     - candidate: 404
       seeds: 1
-      hits: 17
+      hits: 27
       misses: 5
-      measuredMs: 147
-      samples: 22
+      measuredMs: 198
+      samples: 32
       order: 121
     - candidate: 405
       seeds: 1
-      hits: 13
+      hits: 19
       misses: 5
-      measuredMs: 111
-      samples: 18
+      measuredMs: 165
+      samples: 24
       order: 139
     - candidate: 412
       seeds: 1
@@ -20603,34 +20641,44 @@ generalized:
     candidates:
     - candidate: 405
       seeds: 1
-      hits: 78
-      misses: 3
-      measuredMs: 502
-      samples: 81
+      hits: 131
+      misses: 4
+      measuredMs: 801
+      samples: 135
       order: 57
     - candidate: 406
       seeds: 1
-      hits: 9
-      misses: 0
-      measuredMs: 104
-      samples: 9
+      hits: 19
+      misses: 7
+      measuredMs: 183
+      samples: 26
       order: 108
+  - file: crates/frozen-collections-core/src/macros/derive_scalar_macro.rs
+    item: is_small_shift
+    candidates:
+    - candidate: 405
+      seeds: 1
+      hits: 7
+      misses: 0
+      measuredMs: 49
+      samples: 7
+      order: 303
   - file: crates/frozen-collections-core/src/macros/derive_scalar_macro.rs
     item: struct_body
     candidates:
     - candidate: 411
       seeds: 1
-      hits: 7
+      hits: 11
       misses: 2
-      measuredMs: 39
-      samples: 9
+      measuredMs: 56
+      samples: 13
       order: 69
     - candidate: 415
       seeds: 1
-      hits: 2
+      hits: 4
       misses: 0
-      measuredMs: 7
-      samples: 2
+      measuredMs: 13
+      samples: 4
       order: 190
   - file: crates/frozen-collections-core/src/macros/key_assessment.rs
     item: assess_keys
@@ -25070,10 +25118,10 @@ generalized:
       order: 2
     - candidate: 13
       seeds: 1
-      hits: 20
+      hits: 27
       misses: 0
-      measuredMs: 12963
-      samples: 20
+      measuredMs: 16409
+      samples: 27
       order: 27
   - file: crates/frozen-collections-core/src/macros/key_assessment.rs
     candidates:
