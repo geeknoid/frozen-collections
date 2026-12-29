@@ -39,7 +39,10 @@ enum SetTypes<T> {
     Spread(HashMap<T, (), LargeCollection, SpreadScalarHasher>),
 }
 
-/// A set optimized for fast read access with integers, characters, or enum values.
+/// A set optimized for fast read access with scalar values.
+///
+/// The values can be integers, characters, or any other type which implements [`Scalar`]. Use `#[derive(Scalar)]` for your own
+/// enums, and for structs which wrap a single scalar, such as `struct UserId(u32)`.
 ///
 #[doc = include_str!("../doc_snippets/about.md")]
 ///

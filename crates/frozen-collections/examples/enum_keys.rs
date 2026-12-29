@@ -1,6 +1,7 @@
-//! Using the Scalar derive macro with enums for efficient lookup.
+//! Using the Scalar derive macro with enums and wrapper structs for efficient lookup.
 //!
-//! The `Scalar` derive macro lets you use enum variants as keys in
+//! The `Scalar` derive macro lets you use enum variants, and structs
+//! which wrap a single scalar, as keys in `FzScalarMap`, `FzScalarSet`,
 //! `fz_scalar_map!` and `fz_scalar_set!`, which can produce very
 //! fast lookups (dense or sparse array indexing instead of hashing).
 
@@ -33,6 +34,18 @@ enum Direction {
     West,
 }
 
+/// An enum with explicit discriminants.
+#[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy, Debug)]
+enum Status {
+    Ok = 200,
+    NotFound = 404,
+    InternalError = 500,
+}
+
+/// A struct which keeps user ids apart from other numbers.
+#[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy, Debug)]
+struct UserId(u32);
+
 fn main() {
     // Enum keys produce dense array lookups — extremely fast.
     let color_hex = fz_scalar_map!({
@@ -53,6 +66,20 @@ fn main() {
 
     println!("\nIs Red warm? {}", warm_colors.contains(&Color::Red));
     println!("Is Blue warm? {}", warm_colors.contains(&Color::Blue));
+
+    // Discriminants don't have to be contiguous.
+    let messages = fz_scalar_map!({
+        Status::Ok: "All good",
+        Status::NotFound: "Nothing here",
+        Status::InternalError: "Our fault",
+    });
+
+    println!("\nNot found: {}", messages.get(&Status::NotFound).unwrap());
+
+    // Structs work the same way as the scalar they wrap, here with data that's only known at run time.
+    let users = FzScalarMap::from([(UserId(17), "Alice"), (UserId(42), "Bob")]);
+
+    println!("\nUser 42: {}", users.get(&UserId(42)).unwrap());
 
     // Use with generics via the Map trait
     let opposites = fz_scalar_map!({

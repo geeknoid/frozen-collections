@@ -61,7 +61,7 @@ macro_rules! dispatch_lookup {
 ///
 /// # Alternate Choices
 ///
-/// If your keys are integers, characters, or enum variants, you should use the [`FzScalarMap`](crate::fz_maps::FzScalarMap) type instead.
+/// If your keys are integers, characters, enum variants, or structs which wrap one of these, you should use the [`FzScalarMap`](crate::fz_maps::FzScalarMap) type instead.
 /// If your keys are strings, you should use the [`FzStringMap`](crate::fz_maps::FzStringMap) type instead. Both of these will
 /// deliver better performance since they are specifically optimized for those key types.
 ///

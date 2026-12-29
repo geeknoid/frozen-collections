@@ -62,6 +62,9 @@ macro_rules! dispatch_lookup {
 
 /// A map optimized for fast read access using scalar keys.
 ///
+/// The keys can be integers, characters, or any other type which implements [`Scalar`]. Use `#[derive(Scalar)]` for your own
+/// enums, and for structs which wrap a single scalar, such as `struct UserId(u32)`.
+///
 #[doc = include_str!("../doc_snippets/about.md")]
 ///
 /// # Alternate Choices

@@ -4,6 +4,9 @@ use core::num::{NonZeroI8, NonZeroI16, NonZeroI32, NonZeroIsize, NonZeroU8, NonZ
 use core::num::{NonZeroI64, NonZeroU64};
 
 /// A scalar value with an index in its sequence of possible values.
+///
+/// This is implemented for integers and characters. Use `#[derive(Scalar)]` for your own enums, and for structs which wrap a
+/// single scalar.
 pub trait Scalar: Ord + Clone + Copy {
     /// Whether [`index`](Self::index) may return different results for the same value depending on the target's pointer width.
     ///
