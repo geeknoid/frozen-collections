@@ -28,46 +28,38 @@ pub trait Scalar: Ord + Clone + Copy {
 
 /// Returns the lowest of an enum's discriminants, for use by the `Scalar` derive macro.
 ///
-/// Discriminants of type `u128` may be cast to `i128`.
+/// `from_u128` indicates that the discriminants were cast from `u128`, in which case they're compared as such.
 ///
 /// # Panics
 ///
 /// Panics if the distance between the lowest and highest discriminants doesn't fit in a `usize`.
 #[doc(hidden)]
 #[must_use]
-pub const fn lowest_discriminant(discriminants: &[i128]) -> i128 {
-    if let Some(lowest) = lowest_nearby(discriminants, 0) {
-        return lowest;
-    }
+pub const fn lowest_discriminant(discriminants: &[i128], from_u128: bool) -> i128 {
+    // flipping the sign bit of numbers cast from `u128` puts them in the right order
+    let flipped_bits = if from_u128 { i128::MIN } else { 0 };
 
-    // Values of type `u128` can also be on both sides of the middle of their range.
-    lowest_nearby(discriminants, i128::MIN).expect("the enum's discriminants are too far apart for Scalar")
-}
-
-/// Returns the lowest value, or `None` if the distance to the highest one doesn't fit in a `usize`.
-///
-/// The values are compared after flipping the given bits.
-const fn lowest_nearby(values: &[i128], flipped_bits: i128) -> Option<i128> {
-    let mut lowest = values[0] ^ flipped_bits;
+    let mut lowest = discriminants[0] ^ flipped_bits;
     let mut highest = lowest;
 
     let mut i = 1;
-    while i < values.len() {
-        let value = values[i] ^ flipped_bits;
-        if value < lowest {
-            lowest = value;
+    while i < discriminants.len() {
+        let discriminant = discriminants[i] ^ flipped_bits;
+        if discriminant < lowest {
+            lowest = discriminant;
         }
-        if value > highest {
-            highest = value;
+        if discriminant > highest {
+            highest = discriminant;
         }
         i += 1;
     }
 
-    if highest.abs_diff(lowest) <= usize::MAX as u128 {
-        Some(lowest ^ flipped_bits)
-    } else {
-        None
-    }
+    assert!(
+        highest.abs_diff(lowest) <= usize::MAX as u128,
+        "the enum's discriminants are too far apart for Scalar"
+    );
+
+    lowest ^ flipped_bits
 }
 
 macro_rules! impl_unsigned_scalar {
@@ -173,18 +165,37 @@ mod tests {
 
     #[test]
     fn lowest_discriminant_is_found_anywhere() {
-        assert_eq!(lowest_discriminant(&[7]), 7);
-        assert_eq!(lowest_discriminant(&[-3, 0, 9]), -3);
-        assert_eq!(lowest_discriminant(&[5, -8, 9]), -8);
-        assert_eq!(lowest_discriminant(&[9, 5, 2]), 2);
-        assert_eq!(lowest_discriminant(&[4, 4 + usize::MAX as i128]), 4);
-        assert_eq!(lowest_discriminant(&[i128::MIN + 5, i128::MAX - 2, i128::MIN]), i128::MAX - 2);
+        assert_eq!(lowest_discriminant(&[7], false), 7);
+        assert_eq!(lowest_discriminant(&[-3, 0, 9], false), -3);
+        assert_eq!(lowest_discriminant(&[5, -8, 9], false), -8);
+        assert_eq!(lowest_discriminant(&[9, 5, 2], false), 2);
+        assert_eq!(lowest_discriminant(&[4, 4 + usize::MAX as i128], false), 4);
+    }
+
+    #[test]
+    fn lowest_unsigned_discriminant_is_found_anywhere() {
+        assert_eq!(lowest_discriminant(&[9, 5, 2], true), 2);
+        assert_eq!(lowest_discriminant(&[-1, -3], true), -3);
+        assert_eq!(lowest_discriminant(&[i128::MIN + 5, i128::MAX - 2, i128::MIN], true), i128::MAX - 2);
     }
 
     #[test]
     #[should_panic(expected = "too far apart")]
     fn discriminants_must_not_be_too_far_apart() {
-        _ = lowest_discriminant(&[0, usize::MAX as i128, -1]);
+        _ = lowest_discriminant(&[0, usize::MAX as i128, -1], false);
+    }
+
+    #[test]
+    #[should_panic(expected = "too far apart")]
+    fn unsigned_discriminants_must_not_be_too_far_apart() {
+        // these are 0 and `u128::MAX`
+        _ = lowest_discriminant(&[0, -1], true);
+    }
+
+    #[test]
+    #[should_panic(expected = "too far apart")]
+    fn signed_discriminants_are_not_compared_as_unsigned() {
+        _ = lowest_discriminant(&[i128::MIN, i128::MAX], false);
     }
 
     #[test]

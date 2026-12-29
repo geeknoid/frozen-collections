@@ -1,7 +1,9 @@
 use proc_macro2::{Ident, TokenStream};
 use quote::quote;
+use syn::punctuated::Punctuated;
 use syn::{
-    BinOp, Data, DataEnum, DataStruct, DeriveInput, Error, Expr, ExprLit, Fields, Index, Lit, Member, UnOp, WherePredicate, parse_quote,
+    Attribute, BinOp, Data, DataEnum, DataStruct, DeriveInput, Error, Expr, ExprLit, Fields, Index, Lit, Member, Meta, Token, UnOp,
+    WherePredicate, parse_quote,
 };
 
 #[cfg(not(feature = "std"))]
@@ -17,7 +19,7 @@ pub fn derive_scalar_macro(args: TokenStream) -> syn::Result<TokenStream> {
     let mut input: DeriveInput = syn::parse2(args)?;
 
     let body = match &input.data {
-        Data::Enum(data) => enum_body(&input.ident, data)?,
+        Data::Enum(data) => enum_body(&input, data)?,
         Data::Struct(data) => {
             let (body, field_type) = struct_body(&input.ident, data)?;
 
@@ -48,7 +50,8 @@ pub fn derive_scalar_macro(args: TokenStream) -> syn::Result<TokenStream> {
 }
 
 /// Uses a value's distance from the enum's lowest value as its index, which puts the indices in the same order as a derived `Ord`.
-fn enum_body(name: &Ident, data: &DataEnum) -> syn::Result<TokenStream> {
+fn enum_body(input: &DeriveInput, data: &DataEnum) -> syn::Result<TokenStream> {
+    let name = &input.ident;
     if data.variants.is_empty() {
         return Err(Error::new_spanned(name, "Scalar can only be used with non-empty enums"));
     }
@@ -85,6 +88,7 @@ fn enum_body(name: &Ident, data: &DataEnum) -> syn::Result<TokenStream> {
         });
     }
 
+    let from_u128 = input.attrs.iter().any(is_repr_u128);
     let target_dependent = !discriminants.into_iter().all(is_same_on_all_targets);
 
     Ok(quote! {
@@ -92,9 +96,17 @@ fn enum_body(name: &Ident, data: &DataEnum) -> syn::Result<TokenStream> {
 
         #[inline]
         fn index(&self) -> usize {
-            (*self as i128).wrapping_sub(const { ::frozen_collections::__lowest_discriminant(&[#(Self::#idents as i128),*]) }) as usize
+            (*self as i128).wrapping_sub(const { ::frozen_collections::__lowest_discriminant(&[#(Self::#idents as i128),*], #from_u128) }) as usize
         }
     })
+}
+
+/// Whether this is something like `#[repr(u128)]` or `#[repr(C, u128)]`.
+fn is_repr_u128(attribute: &Attribute) -> bool {
+    attribute.path().is_ident("repr")
+        && attribute
+            .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+            .is_ok_and(|args| args.iter().any(|arg| arg.path().is_ident("u128")))
 }
 
 /// Uses the index of the struct's only field. Also returns the type of that field.

@@ -174,6 +174,30 @@ mod derive_scalar_macro {
     }
 
     #[test]
+    fn unsigned_128_bit_discriminants() {
+        for (attribute, expected) in [
+            (quote!(), false),
+            (quote!(#[doc(u128)]), false),
+            (quote!(#[repr(i128)]), false),
+            (quote!(#[repr(u64)]), false),
+            (quote!(#[repr(u128)]), true),
+            (quote!(#[repr(align(8), u128)]), true),
+            (quote!(#[repr(align(8))] #[repr(u128)]), true),
+        ] {
+            let tokens = derive_scalar_macro(quote!(
+                #attribute
+                enum Color {
+                    Red = 1,
+                }
+            ))
+            .unwrap()
+            .to_string();
+
+            assert!(tokens.contains(&format!(", {expected}) }}")), "{attribute}: {tokens}");
+        }
+    }
+
+    #[test]
     fn grouped_discriminants() {
         // This is how discriminants look when they come from a macro's arguments.
         for (discriminant, expected) in [(quote!(2), false), (quote!(LIMIT), true)] {
