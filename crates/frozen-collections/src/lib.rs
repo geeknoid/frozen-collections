@@ -266,6 +266,10 @@ pub use frozen_collections_core::CompactString;
 #[doc(hidden)]
 pub use frozen_collections_core::__vec;
 
+#[cfg(feature = "macros")]
+#[doc(hidden)]
+pub use frozen_collections_core::traits::lowest_discriminant as __lowest_discriminant;
+
 /// Creates an efficient map with a fixed set of hashable keys.
 ///
 /// The concrete type used to implement the map is based on an analysis of the input you
@@ -274,7 +278,7 @@ pub use frozen_collections_core::__vec;
 ///
 /// # Alternate Choices
 ///
-/// If your keys are integers, characters, or enum variants, you should use the [`fz_scalar_map!`] macro instead.
+/// If your keys are integers, characters, enum variants, or structs which wrap one of these, you should use the [`fz_scalar_map!`] macro instead.
 /// If your keys are strings, you should use the [`fz_string_map!`] macro instead. Both of these will
 /// deliver better performance since they are specifically optimized for those key types.
 ///
@@ -429,7 +433,7 @@ pub use frozen_collections_macros::fz_hash_map;
 ///
 /// # Alternate Choices
 ///
-/// If your values are integers, characters, or enum variants, you should use the [`fz_scalar_set!`] macro instead.
+/// If your values are integers, characters, enum variants, or structs which wrap one of these, you should use the [`fz_scalar_set!`] macro instead.
 /// If your values are strings, you should use the [`fz_string_set`] macro instead. Both of these will
 /// deliver better performance since they are specifically optimized for those value types.
 ///
@@ -516,7 +520,7 @@ pub use frozen_collections_macros::fz_hash_set;
 ///
 /// # Alternate Choices
 ///
-/// If your keys are integers, characters, or enum variants, you should use the [`fz_scalar_map!`] macro instead.
+/// If your keys are integers, characters, enum variants, or structs which wrap one of these, you should use the [`fz_scalar_map!`] macro instead.
 /// If your keys are strings, you should use the [`fz_string_map!`] macro instead. Both of these will
 /// deliver better performance since they are specifically optimized for those key types.
 ///
@@ -666,7 +670,7 @@ pub use frozen_collections_macros::fz_ordered_map;
 ///
 /// # Alternate Choices
 ///
-/// If your values are integers, characters, or enum variants, you should use the [`fz_scalar_set!`] macro instead.
+/// If your values are integers, characters, enum variants, or structs which wrap one of these, you should use the [`fz_scalar_set!`] macro instead.
 /// If your values are strings, you should use the [`fz_string_set`] macro instead. Both of these will
 /// deliver better performance since they are specifically optimized for those value types.
 ///
@@ -778,6 +782,16 @@ pub use frozen_collections_macros::fz_ordered_set;
 ///     20: 2,
 /// });
 ///
+/// // Structs which wrap a single scalar work too.
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy, Debug)]
+/// struct UserId(u32);
+///
+/// // This declares a global static map. This results in a static variable called MY_ID_MAP of type MyIdMapType.
+/// fz_scalar_map!(static MY_ID_MAP: MyIdMapType<UserId, i32>, {
+///     UserId(17): 1,
+///     UserId(42): 2,
+/// });
+///
 /// fn variables() {
 ///     // Declare a local static map. This results in a local variable called MY_MAP_1 of type MyMapType1.
 ///     fz_scalar_map!(static MY_MAP_1: MyMapType1<Person, i32>, {
@@ -809,6 +823,7 @@ pub use frozen_collections_macros::fz_ordered_set;
 ///     assert_eq!(Some(&1), MY_MAP_0.get(&Person::Alice));
 ///     assert_eq!(Some(&2), MY_MAP_1.get(&Person::Bob));
 ///     assert_eq!(my_map_2.get(&Person::Fred), None);
+///     assert_eq!(Some(&2), MY_ID_MAP.get(&UserId(42)));
 /// }
 ///
 /// // How to embed a map into a struct using the map's type.
@@ -899,6 +914,16 @@ pub use frozen_collections_macros::fz_scalar_map;
 ///     20,
 /// });
 ///
+/// // Structs which wrap a single scalar work too.
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy, Debug)]
+/// struct UserId(u32);
+///
+/// // This declares a global static set. This results in a static variable called MY_ID_SET of type MyIdSetType.
+/// fz_scalar_set!(static MY_ID_SET: MyIdSetType<UserId>, {
+///     UserId(17),
+///     UserId(42),
+/// });
+///
 /// fn variables() {
 ///     // Declare a local static set. This results in a local variable called MY_SET_1 of type MySetType1.
 ///     fz_scalar_set!(static MY_SET_1: MySetType1<Person>, {
@@ -930,6 +955,7 @@ pub use frozen_collections_macros::fz_scalar_map;
 ///     assert!(MY_SET_0.contains(&Person::Alice));
 ///     assert!(MY_SET_1.contains(&Person::Bob));
 ///     assert!(!my_set_2.contains(&Person::Fred));
+///     assert!(MY_ID_SET.contains(&UserId(42)));
 /// }
 /// #
 /// # fn main() {
@@ -1195,17 +1221,52 @@ pub use frozen_collections_macros::fz_case_insensitive_ascii_string_map;
 #[cfg(feature = "macros")]
 pub use frozen_collections_macros::fz_case_insensitive_ascii_string_set;
 
-/// Implements the `Scalar` trait for an enum.
+/// Implements the `Scalar` trait for an enum, or for a struct which wraps another scalar.
 ///
-/// Implementing the `Scalar` trait for an enum allows you to use the enum with the [`fz_scalar_map`]
-/// and [`fz_scalar_set`] macros. The `Scalar` macro can only be used with enums that only include
-/// unit variants without explicit discriminants.
+/// Implementing the `Scalar` trait for a type allows you to use the type with [`FzScalarMap`], [`FzScalarSet`],
+/// and the [`fz_scalar_map`] and [`fz_scalar_set`] macros. The `Scalar` macro can be used with:
+///
+/// - Enums that only include unit variants. The variants can have explicit discriminants. Derive `Ord` rather than
+///   implementing it yourself, since lookups are fastest when the values are ordered by their discriminants.
+///
+/// - Structs with exactly one field, whose type implements `Scalar`. Lookups are as fast as with the field itself.
+///
+/// ```
+/// use frozen_collections::*;
+///
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy, Debug)]
+/// enum Status {
+///     Ok = 200,
+///     NotFound = 404,
+///     InternalError = 500,
+/// }
+///
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy, Debug)]
+/// struct UserId(u32);
+///
+/// let messages = fz_scalar_map!({
+///     Status::Ok: "All good",
+///     Status::NotFound: "Nothing here",
+///     Status::InternalError: "Our fault",
+/// });
+/// assert_eq!(messages.get(&Status::NotFound), Some(&"Nothing here"));
+///
+/// let names = FzScalarMap::from([(UserId(17), "Alice"), (UserId(42), "Bob")]);
+/// assert_eq!(names.get(&UserId(42)), Some(&"Bob"));
+/// ```
 ///
 /// ```compile_fail
 /// use frozen_collections::Scalar;
 ///
-/// #[derive(Scalar)]
-/// struct NotAnEnum;
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy)]
+/// struct NoField;
+/// ```
+///
+/// ```compile_fail
+/// use frozen_collections::Scalar;
+///
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy)]
+/// struct NotWrappingScalar(&'static str);
 /// ```
 ///
 /// ```compile_fail
@@ -1218,7 +1279,7 @@ pub use frozen_collections_macros::fz_case_insensitive_ascii_string_set;
 /// ```compile_fail
 /// use frozen_collections::Scalar;
 ///
-/// #[derive(Scalar)]
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy)]
 /// enum NonUnitVariant {
 ///     A(i32),
 /// }
@@ -1227,10 +1288,14 @@ pub use frozen_collections_macros::fz_case_insensitive_ascii_string_set;
 /// ```compile_fail
 /// use frozen_collections::Scalar;
 ///
-/// #[derive(Scalar)]
-/// enum ExplicitDiscriminant {
-///     A = 1,
+/// #[derive(Scalar, Eq, PartialEq, Ord, PartialOrd, Clone, Copy)]
+/// #[repr(i128)]
+/// enum TooFarApart {
+///     A = 0,
+///     B = 1 << 64,
 /// }
+///
+/// let _ = TooFarApart::A.index();
 /// ```
 ///
 /// ```compile_fail

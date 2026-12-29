@@ -32,7 +32,7 @@ use {
 ///
 /// # Alternate Choices
 ///
-/// If your values are integers, characters, or enum variants, you should use the [`FzScalarSet`](crate::fz_sets::FzScalarSet) type instead.
+/// If your values are integers, characters, enum variants, or structs which wrap one of these, you should use the [`FzScalarSet`](crate::fz_sets::FzScalarSet) type instead.
 /// If your values are strings, you should use the [`FzStringSet`](crate::fz_sets::FzStringSet) type instead. Both of these will
 /// deliver better performance since they are specifically optimized for those value types.
 ///

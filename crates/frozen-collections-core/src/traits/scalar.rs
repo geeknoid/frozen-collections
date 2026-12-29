@@ -4,6 +4,9 @@ use core::num::{NonZeroI8, NonZeroI16, NonZeroI32, NonZeroIsize, NonZeroU8, NonZ
 use core::num::{NonZeroI64, NonZeroU64};
 
 /// A scalar value with an index in its sequence of possible values.
+///
+/// This is implemented for integers and characters. Use `#[derive(Scalar)]` for your own enums, and for structs which wrap a
+/// single scalar.
 pub trait Scalar: Ord + Clone + Copy {
     /// Whether [`index`](Self::index) may return different results for the same value depending on the target's pointer width.
     ///
@@ -21,6 +24,42 @@ pub trait Scalar: Ord + Clone + Copy {
 
     /// Returns a value's index into its containing sequence.
     fn index(&self) -> usize;
+}
+
+/// Returns the lowest of an enum's discriminants, for use by the `Scalar` derive macro.
+///
+/// `from_u128` indicates that the discriminants were cast from `u128`, in which case they're compared as such.
+///
+/// # Panics
+///
+/// Panics if the distance between the lowest and highest discriminants doesn't fit in a `usize`.
+#[doc(hidden)]
+#[must_use]
+pub const fn lowest_discriminant(discriminants: &[i128], from_u128: bool) -> i128 {
+    // flipping the sign bit of numbers cast from `u128` puts them in the right order
+    let flipped_bits = if from_u128 { i128::MIN } else { 0 };
+
+    let mut lowest = discriminants[0] ^ flipped_bits;
+    let mut highest = lowest;
+
+    let mut i = 1;
+    while i < discriminants.len() {
+        let discriminant = discriminants[i] ^ flipped_bits;
+        if discriminant < lowest {
+            lowest = discriminant;
+        }
+        if discriminant > highest {
+            highest = discriminant;
+        }
+        i += 1;
+    }
+
+    assert!(
+        highest.abs_diff(lowest) <= usize::MAX as u128,
+        "the enum's discriminants are too far apart for Scalar"
+    );
+
+    lowest ^ flipped_bits
 }
 
 macro_rules! impl_unsigned_scalar {
@@ -122,6 +161,41 @@ mod tests {
             assert!(!i32::TARGET_DEPENDENT_INDEX && !NonZeroI32::TARGET_DEPENDENT_INDEX);
             assert!(!char::TARGET_DEPENDENT_INDEX);
         }
+    }
+
+    #[test]
+    fn lowest_discriminant_is_found_anywhere() {
+        assert_eq!(lowest_discriminant(&[7], false), 7);
+        assert_eq!(lowest_discriminant(&[-3, 0, 9], false), -3);
+        assert_eq!(lowest_discriminant(&[5, -8, 9], false), -8);
+        assert_eq!(lowest_discriminant(&[9, 5, 2], false), 2);
+        assert_eq!(lowest_discriminant(&[4, 4 + usize::MAX as i128], false), 4);
+    }
+
+    #[test]
+    fn lowest_unsigned_discriminant_is_found_anywhere() {
+        assert_eq!(lowest_discriminant(&[9, 5, 2], true), 2);
+        assert_eq!(lowest_discriminant(&[-1, -3], true), -3);
+        assert_eq!(lowest_discriminant(&[i128::MIN + 5, i128::MAX - 2, i128::MIN], true), i128::MAX - 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "too far apart")]
+    fn discriminants_must_not_be_too_far_apart() {
+        _ = lowest_discriminant(&[0, usize::MAX as i128, -1], false);
+    }
+
+    #[test]
+    #[should_panic(expected = "too far apart")]
+    fn unsigned_discriminants_must_not_be_too_far_apart() {
+        // these are 0 and `u128::MAX`
+        _ = lowest_discriminant(&[0, -1], true);
+    }
+
+    #[test]
+    #[should_panic(expected = "too far apart")]
+    fn signed_discriminants_are_not_compared_as_unsigned() {
+        _ = lowest_discriminant(&[i128::MIN, i128::MAX], false);
     }
 
     #[test]

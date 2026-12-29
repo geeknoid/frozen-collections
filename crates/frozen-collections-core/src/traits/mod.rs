@@ -10,7 +10,7 @@ pub use crate::traits::map::Map;
 pub use crate::traits::map_extras::MapExtras;
 pub use crate::traits::map_iteration::MapIteration;
 pub use crate::traits::map_query::MapQuery;
-pub use crate::traits::scalar::Scalar;
+pub use crate::traits::scalar::{Scalar, lowest_discriminant};
 pub use crate::traits::set::Set;
 pub use crate::traits::set_extras::SetExtras;
 pub use crate::traits::set_iteration::SetIteration;

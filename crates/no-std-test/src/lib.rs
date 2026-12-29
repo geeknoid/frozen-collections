@@ -57,12 +57,14 @@ pub fn make_string_map() -> FzStringMap<alloc::boxed::Box<str>, i32> {
 /// Creates a [`FzCaseInsensitiveAsciiStringMap`] with sample data.
 #[must_use]
 pub fn make_case_insensitive_map() -> FzCaseInsensitiveAsciiStringMap<alloc::boxed::Box<str>, i32> {
+    // #[gamma::skip(collection.reverse_array, tag = "equivalent", reason = "all keys are distinct so input order does not change the resulting map")]
     FzCaseInsensitiveAsciiStringMap::from([("One", 1), ("TWO", 2), ("three", 3)])
 }
 
 /// Creates a [`FzCaseInsensitiveAsciiStringSet`] with sample data.
 #[must_use]
 pub fn make_case_insensitive_set() -> FzCaseInsensitiveAsciiStringSet<alloc::boxed::Box<str>> {
+    // #[gamma::skip(collection.reverse_array, tag = "equivalent", reason = "all values are distinct so input order does not change the resulting set")]
     FzCaseInsensitiveAsciiStringSet::from(["One", "TWO", "three"])
 }
 
