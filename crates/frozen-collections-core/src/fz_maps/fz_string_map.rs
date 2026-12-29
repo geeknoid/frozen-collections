@@ -39,6 +39,10 @@ pub struct FzStringMap<K, V, BH = DefaultBuildHasher> {
 }
 
 impl<K, V, BH> FzStringMap<K, V, BH> {
+    fn same_keys(a: &str, b: &str) -> bool {
+        a == b
+    }
+
     #[inline]
     fn key_eq(key: &str, other: &K) -> bool
     where

@@ -185,6 +185,24 @@ fn different_spellings_of_a_key_are_not_disjoint() {
 
 #[test]
 #[should_panic(expected = "duplicate keys found")]
+fn different_spellings_of_a_missing_key_are_not_disjoint() {
+    let _ = map().get_disjoint_mut(["missing", "MISSING"]);
+}
+
+#[test]
+#[should_panic(expected = "duplicate keys found")]
+fn the_same_missing_key_is_not_disjoint_in_exact_maps() {
+    let _ = FzStringMap::new_for_str(vec![("etag", 1)]).get_disjoint_mut(["missing", "missing"]);
+}
+
+#[test]
+fn different_spellings_are_disjoint_in_exact_maps() {
+    let mut map = FzStringMap::new_for_str(vec![("etag", 1)]);
+    assert_eq!(map.get_disjoint_mut(["etag", "ETAG", "a", "A"]), [Some(&mut 1), None, None, None]);
+}
+
+#[test]
+#[should_panic(expected = "duplicate keys found")]
 fn different_spellings_of_a_long_key_are_not_disjoint() {
     let long = "a".repeat(50);
     let mut map = FzCaseInsensitiveAsciiStringMap::from([(long.as_str(), 1)]);
@@ -298,6 +316,25 @@ mod macros {
     #[should_panic(expected = "duplicate keys found")]
     fn different_spellings_of_a_generated_key_are_not_disjoint() {
         let _ = STATIC_MAP.clone().get_disjoint_mut(["ETag", "etag"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate keys found")]
+    fn different_spellings_of_a_missing_generated_key_are_not_disjoint() {
+        let _ = STATIC_MAP.clone().get_disjoint_mut(["missing", "MISSING"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate keys found")]
+    fn different_spellings_of_borrowed_keys_are_not_disjoint() {
+        let _ = STATIC_MAP.clone().get_disjoint_mut([&"missing", &"MISSING"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate keys found")]
+    fn the_same_missing_key_is_not_disjoint_in_exact_generated_maps() {
+        let mut map = fz_string_map!({ "a": 1, "b": 2, "c": 3, "d": 4, "e": 5 });
+        let _ = map.get_disjoint_mut(["missing", "missing"]);
     }
 
     /// Documents what happens, since there's no way to prevent these comparisons.

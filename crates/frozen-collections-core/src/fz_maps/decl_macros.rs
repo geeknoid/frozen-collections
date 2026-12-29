@@ -1,9 +1,10 @@
 /// Implements everything about a map with string keys, except for the comparison of keys and maps.
 ///
-/// Expects a struct with a [`StringStorage`](crate::fz_maps::string_storage::StringStorage) and these functions, where the first
+/// Expects a struct with a [`StringStorage`](crate::fz_maps::string_storage::StringStorage) and these functions, where the second
 /// one can rely on the given bounds:
 ///
 /// ```ignore
+/// fn same_keys(a: &str, b: &str) -> bool;
 /// fn key_eq(key: &str, other: &K) -> bool;
 /// fn bytes_eq(key: &[u8], other: &K) -> bool where K: AsRef<str>;
 /// ```
@@ -220,10 +221,10 @@ macro_rules! string_map_impls {
             {
                 let keys: [&str; N] = array::from_fn(|i| keys[i].as_ref());
                 if let StringStorage::Compact(..) = self.storage {
-                    get_disjoint_mut_funcs!(@safe_body, self, keys, self.storage.slots_mut(), .1);
+                    get_disjoint_mut_funcs!(@safe_body, self, keys, |a, b| Self::same_keys(a, b), self.storage.slots_mut(), .1);
                 }
 
-                get_disjoint_mut_funcs!(@safe_body, self, keys, self.storage.pairs_mut(), .1);
+                get_disjoint_mut_funcs!(@safe_body, self, keys, |a, b| Self::same_keys(a, b), self.storage.pairs_mut(), .1);
             }
 
             #[doc = include_str!("../doc_snippets/get_disjoint_unchecked_mut.md")]

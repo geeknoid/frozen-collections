@@ -69,6 +69,10 @@ impl<K, V, BH> FzCaseInsensitiveAsciiStringMap<K, V, BH>
 where
     K: AsRef<str>,
 {
+    const fn same_keys(a: &str, b: &str) -> bool {
+        a.eq_ignore_ascii_case(b)
+    }
+
     #[inline]
     fn key_eq(key: &str, other: &K) -> bool {
         Self::bytes_eq(key.as_bytes(), other)

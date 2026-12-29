@@ -49,6 +49,10 @@ where
     fn key_eq(&self, lookup: &str, stored: &K) -> bool {
         ranged_eq_ignore_ascii_case::<MIN, MAX>(lookup.as_bytes(), stored.as_ref().as_bytes())
     }
+
+    fn same_lookups(&self, a: &str, b: &str) -> bool {
+        a.eq_ignore_ascii_case(b)
+    }
 }
 
 impl<Q, K, const MIN: usize, const MAX: usize, H> KeyEq<Q, K> for CaseInsensitiveKeys<MIN, MAX, H>
@@ -60,6 +64,13 @@ where
     #[inline]
     fn key_eq(&self, lookup: &Q, stored: &K) -> bool {
         ranged_eq_ignore_ascii_case::<MIN, MAX>(lookup.as_ref().as_bytes(), stored.as_ref().as_bytes())
+    }
+
+    fn same_lookups(&self, a: &Q, b: &Q) -> bool
+    where
+        Q: Eq,
+    {
+        a.as_ref().eq_ignore_ascii_case(b.as_ref())
     }
 }
 
@@ -81,6 +92,8 @@ mod tests {
         ] {
             assert_eq!(hasher.key_eq(lookup, &stored), expected, "{lookup}");
             assert_eq!(hasher.key_eq(&lookup, &stored), expected, "{lookup}");
+            assert_eq!(KeyEq::<str, &str>::same_lookups(&hasher, lookup, stored), expected, "{lookup}");
+            assert_eq!(KeyEq::<&str, &str>::same_lookups(&hasher, &lookup, &stored), expected, "{lookup}");
             assert_eq!(hasher.bytes_eq(lookup.as_bytes(), stored.as_bytes()), expected, "{lookup}");
             assert_eq!(hasher.hash_one(lookup) == hasher.hash_one(stored), expected, "{lookup}");
             assert_eq!(hasher.hash_one(lookup), hasher.hash_one(&lookup), "{lookup}");
