@@ -70,7 +70,7 @@ pub(super) fn process(payload: Payload, emitter: CollectionEmitter, macro_kind: 
     }
 }
 
-fn declared_scalar_type(ty: &Type) -> Option<ScalarType> {
+pub(super) fn declared_scalar_type(ty: &Type) -> Option<ScalarType> {
     let Type::Path(path) = ty else {
         return None;
     };

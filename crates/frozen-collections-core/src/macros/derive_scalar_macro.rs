@@ -1,3 +1,4 @@
+use crate::macros::processor::declared_scalar_type;
 use proc_macro2::{Ident, TokenStream};
 use quote::quote;
 use syn::punctuated::Punctuated;
@@ -148,7 +149,11 @@ fn is_same_on_all_targets(discriminant: &Expr) -> bool {
         Expr::Binary(binary) => is_same_on_all_targets(&binary.left) && is_same_on_all_targets(&binary.right),
         Expr::Paren(paren) => is_same_on_all_targets(&paren.expr),
         Expr::Group(group) => is_same_on_all_targets(&group.expr),
-        Expr::Cast(cast) => matches!(&*cast.expr, Expr::Lit(literal) if matches!(literal.lit, Lit::Byte(_) | Lit::Char(_))),
+        Expr::Cast(cast) => {
+            // other types may be aliases, which could be different on each target
+            matches!(&*cast.expr, Expr::Lit(literal) if matches!(literal.lit, Lit::Byte(_) | Lit::Char(_)))
+                && declared_scalar_type(&cast.ty).is_some()
+        }
         _ => false,
     }
 }
